@@ -1,0 +1,4 @@
+target/
+simulator-data/
+*.enc
+*.enc.tmp

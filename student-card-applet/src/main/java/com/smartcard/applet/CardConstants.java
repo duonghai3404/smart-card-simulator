@@ -1,0 +1,113 @@
+package com.smartcard.applet;
+
+/**
+ * CardConstants defines CLA, INS, Status Words, and Protocol parameters
+ * according to the Smart Student Card Design Specification.
+ */
+public final class CardConstants {
+
+    // -------------------------------------------------------------
+    // CLA DEFINITION
+    // -------------------------------------------------------------
+    public static final byte CLA_PROPRIETARY            = (byte) 0x80;
+    public static final byte CLA_PROPRIETARY_CHAIN      = (byte) 0x90;
+    public static final byte CLA_ISO7816                = (byte) 0x00;
+
+    // -------------------------------------------------------------
+    // INS DEFINITIONS (Priority 0)
+    // -------------------------------------------------------------
+    public static final byte INS_INITIALIZE_CARD        = (byte) 0x10;
+    public static final byte INS_GET_CARD_INFO          = (byte) 0x11;
+    public static final byte INS_GET_CARD_STATUS        = (byte) 0x12;
+
+    public static final byte INS_VERIFY_PIN             = (byte) 0x20;
+    public static final byte INS_CHANGE_PIN             = (byte) 0x21;
+    public static final byte INS_GET_PIN_STATUS         = (byte) 0x22;
+
+    public static final byte INS_GENERATE_KEY_PAIR      = (byte) 0x30;
+    public static final byte INS_GET_PUBLIC_KEY         = (byte) 0x31;
+    public static final byte INS_GET_TRANSACTION_COUNTER= (byte) 0x32;
+
+    public static final byte INS_SET_PROFILE            = (byte) 0x40;
+    public static final byte INS_GET_PROFILE            = (byte) 0x41;
+
+    public static final byte INS_SIGN_TRANSACTION       = (byte) 0x50;
+    public static final byte INS_GET_CARD_CAPABILITIES  = (byte) 0x51;
+
+    public static final byte INS_BLOCK_CARD             = (byte) 0x60;
+    public static final byte INS_UNBLOCK_CARD           = (byte) 0x61;
+    public static final byte INS_TERMINATE_CARD         = (byte) 0x62;
+
+    // -------------------------------------------------------------
+    // CARD STATES
+    // -------------------------------------------------------------
+    public static final byte STATE_UNINITIALIZED        = (byte) 0x00;
+    public static final byte STATE_INITIALIZED          = (byte) 0x01;
+    public static final byte STATE_ACTIVE               = (byte) 0x02;
+    public static final byte STATE_BLOCKED              = (byte) 0x03;
+    public static final byte STATE_TERMINATED           = (byte) 0x04;
+
+    // -------------------------------------------------------------
+    // STATUS WORDS (Application Specific: 0x9Axx)
+    // -------------------------------------------------------------
+    public static final short SW_SUCCESS                = (short) 0x9000;
+    public static final short SW_CARD_NOT_INITIALIZED   = (short) 0x9A01;
+    public static final short SW_CARD_BLOCKED           = (short) 0x9A02;
+    public static final short SW_CARD_TERMINATED        = (short) 0x9A03;
+    public static final short SW_KEY_PAIR_NOT_INIT      = (short) 0x9A04;
+    public static final short SW_KEY_PAIR_ALREADY_INIT  = (short) 0x9A05;
+    public static final short SW_INVALID_PIN_FORMAT     = (short) 0x9A06;
+    public static final short SW_INVALID_TRANSACTION_PAYLOAD = (short) 0x9A07;
+    public static final short SW_COUNTER_OVERFLOW       = (short) 0x9A08;
+    public static final short SW_PROFILE_NOT_INIT       = (short) 0x9A09;
+    public static final short SW_UNSUPPORTED_CRYPTO     = (short) 0x9A0A;
+    public static final short SW_CARD_ALREADY_INIT      = (short) 0x9A0B;
+
+    // ISO Standard SWs
+    public static final short SW_WRONG_LENGTH           = (short) 0x6700;
+    public static final short SW_SECURITY_STATUS_NOT_SATISFIED = (short) 0x6982;
+    public static final short SW_AUTH_BLOCKED           = (short) 0x6983;
+    public static final short SW_CONDITIONS_NOT_SATISFIED = (short) 0x6985;
+    public static final short SW_COMMAND_NOT_ALLOWED    = (short) 0x6986;
+    public static final short SW_WRONG_DATA             = (short) 0x6A80;
+    public static final short SW_INS_NOT_SUPPORTED      = (short) 0x6D00;
+    public static final short SW_CLA_NOT_SUPPORTED      = (short) 0x6E00;
+
+    // -------------------------------------------------------------
+    // SIZES & LIMITS
+    // -------------------------------------------------------------
+    public static final byte PROTOCOL_VERSION           = (byte) 0x01;
+    public static final byte CREDENTIAL_VERSION         = (byte) 0x01;
+
+    public static final byte PIN_MIN_LENGTH             = 4;
+    public static final byte PIN_MAX_LENGTH             = 8;
+    public static final byte PIN_MAX_ATTEMPTS           = 3;
+
+    public static final short CARD_ID_LENGTH            = 16;
+    public static final short STUDENT_ID_MAX_LENGTH     = 32;
+    public static final short PROFILE_MAX_LENGTH        = 1024;
+    public static final short PROFILE_CHUNK_SIZE        = 200;
+
+    public static final short RAW_TRANSACTION_PAYLOAD_LEN = 116;
+    public static final short SIGNED_PAYLOAD_LEN         = 120; // 116 + 4 bytes counter
+    public static final short RAW_SIGNATURE_LEN          = 64;  // R (32) + S (32)
+    public static final short EC_PUBLIC_KEY_UNCOMPRESSED_LEN = 65; // 04 || X(32) || Y(32)
+
+    public static final byte ALG_ECDSA_P256             = (byte) 0x01;
+
+    // -------------------------------------------------------------
+    // STUDENT PROFILE TLV SCHEMA (Version 1)
+    // -------------------------------------------------------------
+    public static final byte PROFILE_SCHEMA_VERSION     = (byte) 0x01;
+    public static final byte PROFILE_TAG_STUDENT_CODE   = (byte) 0x01;
+    public static final byte PROFILE_TAG_FULL_NAME      = (byte) 0x02;
+    public static final byte PROFILE_TAG_EMAIL          = (byte) 0x03;
+    public static final byte PROFILE_TAG_FACULTY        = (byte) 0x04;
+    public static final byte PROFILE_TAG_MAJOR          = (byte) 0x05;
+    public static final byte PROFILE_TAG_CLASS_NAME     = (byte) 0x06;
+    public static final byte PROFILE_TAG_ACADEMIC_YEAR  = (byte) 0x07;
+
+    private CardConstants() {
+        // Prevent instantiation
+    }
+}

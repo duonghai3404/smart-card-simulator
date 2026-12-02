@@ -1,0 +1,36 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: smart-card-simulator
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+simulator:
+  session:
+    ttl-minutes: 30
+    idle-timeout-minutes: 10
+    cleanup-interval-seconds: 60
+    max-concurrent-sessions: 100
+  apdu:
+    max-command-bytes: 65535
+    execution-timeout-ms: 5000
+  security:
+    service-token: ${SIMULATOR_SERVICE_TOKEN:dev-simulator-secret-token-12345}
+  storage:
+    enabled: ${SIMULATOR_STORAGE_ENABLED:true}
+    local-dir: ${SIMULATOR_STORAGE_DIR:./simulator-data/cards}
+    master-key: ${SIMULATOR_MASTER_KEY:ZGV2LXNpbXVsYXRvci1tYXN0ZXIta2V5LTMyYnl0ZXM=}
+
+logging:
+  level:
+    root: INFO
+    com.smartcard: DEBUG
