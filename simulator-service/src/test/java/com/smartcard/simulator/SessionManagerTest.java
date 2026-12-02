@@ -194,8 +194,48 @@ class SessionManagerTest {
         assertEquals("9000", sign2.statusWord());
         assertTrue(sign2.dataHex().startsWith("00000002"));
 
+        // Write a 6,000-byte photo in 250-byte chunks (CLA=90 intermediate, 80 final) and verify persistence across restart
+        byte[] photo = new byte[6000];
+        for (int i = 0; i < photo.length; i++) {
+            photo[i] = (byte) ((i * 13 + 7) & 0xFF);
+        }
+        for (int offset = 0; offset < photo.length; offset += 250) {
+            int len = Math.min(250, photo.length - offset);
+            boolean isLast = (offset + len) >= photo.length;
+            String cla = isLast ? "80" : "90";
+            String cmdHex = String.format("%s42%04X%02X", cla, offset, len)
+                    + java.util.HexFormat.of().withUpperCase().formatHex(photo, offset, offset + len);
+            assertEquals("9000", restartedManager.transmitApdu(restored.getSessionId(), cmdHex).statusWord());
+        }
+
+        SessionManager thirdManager = new SessionManager(
+                new InMemorySessionRegistry(),
+                new JCardSimAdapter(),
+                properties
+        );
+        SimulatorSession restoredWithPhoto = thirdManager.createSession(cardId, "STUDENT_CARD_V1");
+        assertEquals("9000", thirdManager.transmitApdu(
+                restoredWithPhoto.getSessionId(), "00A4040006F05353430101").statusWord());
+        assertEquals("9000", thirdManager.transmitApdu(
+                restoredWithPhoto.getSessionId(), "80200000050431323334").statusWord());
+
+        ApduExecutionResult photoInfo = thirdManager.transmitApdu(
+                restoredWithPhoto.getSessionId(), "8044000002");
+        assertEquals("9000", photoInfo.statusWord());
+        assertEquals("1770", photoInfo.dataHex()); // 6000 = 0x1770
+
+        StringBuilder readPhotoHex = new StringBuilder();
+        for (int offset = 0; offset < 6000; offset += 250) {
+            int expected = Math.min(250, 6000 - offset);
+            String readCmd = String.format("8043%04X%02X", offset, expected);
+            ApduExecutionResult chunkResp = thirdManager.transmitApdu(restoredWithPhoto.getSessionId(), readCmd);
+            assertEquals("9000", chunkResp.statusWord());
+            readPhotoHex.append(chunkResp.dataHex());
+        }
+        assertEquals(java.util.HexFormat.of().withUpperCase().formatHex(photo), readPhotoHex.toString());
+
         // RECREATE deletes persisted snapshot so card starts blank again
-        restartedManager.resetSession(restored.getSessionId(), "RECREATE");
+        thirdManager.resetSession(restoredWithPhoto.getSessionId(), "RECREATE");
         assertFalse(Files.exists(encFile), "RECREATE should remove persisted card snapshot");
     }
 }

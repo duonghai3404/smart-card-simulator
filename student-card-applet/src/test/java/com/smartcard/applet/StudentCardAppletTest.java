@@ -419,4 +419,94 @@ class StudentCardAppletTest {
         verifier.update(fullPayload2);
         assertTrue(verifier.verify(sig2), "Signature generated after snapshot restore must verify with original public key");
     }
+
+    @Test
+    void testPhotoWriteReadOverwriteAndClearWithChunking() throws Exception {
+        // Initialize card and verify PIN
+        byte[] cardId = new byte[16];
+        for (int i = 0; i < 16; i++) cardId[i] = (byte) (i + 1);
+        byte[] studentId = "SV20260123".getBytes(StandardCharsets.UTF_8);
+        byte[] pinBytes = "1234".getBytes(StandardCharsets.UTF_8);
+
+        ByteBuffer initBuf = ByteBuffer.allocate(1 + 16 + 1 + studentId.length + 1 + pinBytes.length);
+        initBuf.put((byte) 0x01).put(cardId).put((byte) studentId.length).put(studentId)
+                .put((byte) pinBytes.length).put(pinBytes);
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x10, 0x00, 0x00, initBuf.array())).getSW());
+
+        // Must fail without PIN verification
+        assertEquals(0x6982, simulator.transmitCommand(new CommandAPDU(0x80, 0x44, 0x00, 0x00, 2)).getSW());
+
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("1234"))).getSW());
+
+        // Before writing photo, GET_PHOTO_INFO returns 0 and READ_PHOTO returns 9A0C
+        ResponseAPDU emptyInfo = simulator.transmitCommand(new CommandAPDU(0x80, 0x44, 0x00, 0x00, 2));
+        assertEquals(0x9000, emptyInfo.getSW());
+        assertArrayEquals(new byte[]{0x00, 0x00}, emptyInfo.getData());
+        assertEquals(0x9A0C, simulator.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 250)).getSW());
+
+        // Write a 9,500-byte simulated JPEG photo in 250-byte chunks (CLA=0x90 intermediate, 0x80 final)
+        byte[] largePhoto = new byte[9500];
+        largePhoto[0] = (byte) 0xFF;
+        largePhoto[1] = (byte) 0xD8;
+        for (int i = 2; i < largePhoto.length - 2; i++) {
+            largePhoto[i] = (byte) ((i * 31) & 0xFF);
+        }
+        largePhoto[largePhoto.length - 2] = (byte) 0xFF;
+        largePhoto[largePhoto.length - 1] = (byte) 0xD9;
+
+        writePhotoInChunks(simulator, largePhoto, 250);
+
+        // Verify GET_PHOTO_INFO & READ_PHOTO
+        byte[] readBack = readFullPhoto(simulator, 250);
+        assertArrayEquals(largePhoto, readBack);
+
+        // Overwrite with a smaller 600-byte photo -> length shrinks, no stale tail bytes
+        byte[] smallPhoto = new byte[600];
+        for (int i = 0; i < smallPhoto.length; i++) {
+            smallPhoto[i] = (byte) (0xA0 + (i % 16));
+        }
+        writePhotoInChunks(simulator, smallPhoto, 250);
+        assertArrayEquals(smallPhoto, readFullPhoto(simulator, 250));
+
+        // Exceeding PHOTO_MAX_LENGTH (15360) must fail with 6700
+        assertEquals(0x6700, simulator.transmitCommand(
+                new CommandAPDU(0x80, 0x42, (15300 >> 8) & 0xFF, 15300 & 0xFF, new byte[100])).getSW());
+
+        // Clear photo
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x45, 0x00, 0x00)).getSW());
+        ResponseAPDU clearedInfo = simulator.transmitCommand(new CommandAPDU(0x80, 0x44, 0x00, 0x00, 2));
+        assertArrayEquals(new byte[]{0x00, 0x00}, clearedInfo.getData());
+        assertEquals(0x9A0C, simulator.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 250)).getSW());
+    }
+
+    private static void writePhotoInChunks(CardSimulator sim, byte[] photo, int chunkSize) {
+        for (int offset = 0; offset < photo.length; offset += chunkSize) {
+            int len = Math.min(chunkSize, photo.length - offset);
+            boolean isLast = (offset + len) >= photo.length;
+            int cla = isLast ? 0x80 : 0x90;
+            byte[] chunk = Arrays.copyOfRange(photo, offset, offset + len);
+            ResponseAPDU resp = sim.transmitCommand(
+                    new CommandAPDU(cla, 0x42, (offset >> 8) & 0xFF, offset & 0xFF, chunk));
+            assertEquals(0x9000, resp.getSW());
+        }
+    }
+
+    private static byte[] readFullPhoto(CardSimulator sim, int chunkSize) {
+        ResponseAPDU infoResp = sim.transmitCommand(new CommandAPDU(0x80, 0x44, 0x00, 0x00, 2));
+        assertEquals(0x9000, infoResp.getSW());
+        byte[] lenBytes = infoResp.getData();
+        int totalLen = ((lenBytes[0] & 0xFF) << 8) | (lenBytes[1] & 0xFF);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream(totalLen);
+        for (int offset = 0; offset < totalLen; offset += chunkSize) {
+            int expected = Math.min(chunkSize, totalLen - offset);
+            ResponseAPDU readResp = sim.transmitCommand(
+                    new CommandAPDU(0x80, 0x43, (offset >> 8) & 0xFF, offset & 0xFF, expected));
+            assertEquals(0x9000, readResp.getSW());
+            byte[] chunk = readResp.getData();
+            assertEquals(expected, chunk.length);
+            out.writeBytes(chunk);
+        }
+        return out.toByteArray();
+    }
 }

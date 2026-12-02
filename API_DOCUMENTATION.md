@@ -284,7 +284,11 @@ Thứ tự chuẩn cho một thẻ mới: `SELECT` $\rightarrow$ `INITIALIZE_CAR
 | **10** | **GET_COUNTER** | `80 32 00 00` | *(Rỗng, Le=`04`)* | `counter(4B unsigned big-endian)` + `9000` |
 | **11** | **SET_PROFILE (TLV)** | `80 40 00 00` / `90 40 00 00` | `version(1B=01) + [tag(1B) + len(1B) + UTF-8 value]*` (tối đa **1024B**; hỗ trợ chunking `200B/gói` dùng `CLA=90` cho gói giữa và `CLA=80` cho gói cuối) | `9000` / `6982` / `6A80` |
 | **12** | **GET_PROFILE (TLV)** | `80 41 P1 P2` | *(Rỗng, `P1 P2` = 16-bit offset, `Le`=`C8` hoặc `00`)* | Tối đa `200B`/lần (`version(1B=01) + TLV...`) + `9000` / `6982` / `9A09` |
-| **13** | **SIGN_TRANSACTION** | `80 50 00 00` | **116 bytes:** `proto(1B) + payId(16B) + cardId(16B) + amount(8B) + currency(3B) + merchantHash(32B) + challenge(32B) + expiresAt(8B)` | `counter(4B) + 40(64B) + R(32B)||S(32B)` + `9000` |
+| **13** | **WRITE_PHOTO** | `80 42 P1 P2` / `90 42 P1 P2` | Chunk ảnh JPEG tại 16-bit offset `P1 P2` (tối đa **15360B**; dùng `CLA=90` cho gói giữa, `CLA=80` cho gói cuối để persist; `P1 P2=0000` tự reset độ dài ảnh cũ) | `9000` / `6982` / `6700` |
+| **14** | **READ_PHOTO** | `80 43 P1 P2` | *(Rỗng, `P1 P2` = 16-bit offset, `Le`=`FA` (250) hoặc `00`)* | Tối đa `250B`/lần dữ liệu ảnh + `9000` / `6982` / `6A80` / `9A0C` |
+| **15** | **GET_PHOTO_INFO** | `80 44 00 00` | *(Rỗng, `Le`=`02`)* | `photoLength(2B unsigned big-endian)` + `9000` / `6982` |
+| **16** | **CLEAR_PHOTO** | `80 45 00 00` | *(Rỗng)* | `9000` / `6982` |
+| **17** | **SIGN_TRANSACTION** | `80 50 00 00` | **116 bytes:** `proto(1B) + payId(16B) + cardId(16B) + amount(8B) + currency(3B) + merchantHash(32B) + challenge(32B) + expiresAt(8B)` | `counter(4B) + 40(64B) + R(32B)||S(32B)` + `9000` |
 
 > **Quy ước Tag TLV cho `SET_PROFILE` / `GET_PROFILE` (Version `0x01`):**
 > `0x01`=`studentCode`, `0x02`=`fullName`, `0x03`=`email`, `0x04`=`faculty`, `0x05`=`major`, `0x06`=`className`, `0x07`=`academicYear`.

@@ -30,6 +30,10 @@ public final class CardConstants {
 
     public static final byte INS_SET_PROFILE            = (byte) 0x40;
     public static final byte INS_GET_PROFILE            = (byte) 0x41;
+    public static final byte INS_WRITE_PHOTO            = (byte) 0x42;
+    public static final byte INS_READ_PHOTO             = (byte) 0x43;
+    public static final byte INS_GET_PHOTO_INFO         = (byte) 0x44;
+    public static final byte INS_CLEAR_PHOTO            = (byte) 0x45;
 
     public static final byte INS_SIGN_TRANSACTION       = (byte) 0x50;
     public static final byte INS_GET_CARD_CAPABILITIES  = (byte) 0x51;
@@ -62,6 +66,7 @@ public final class CardConstants {
     public static final short SW_PROFILE_NOT_INIT       = (short) 0x9A09;
     public static final short SW_UNSUPPORTED_CRYPTO     = (short) 0x9A0A;
     public static final short SW_CARD_ALREADY_INIT      = (short) 0x9A0B;
+    public static final short SW_PHOTO_NOT_INIT         = (short) 0x9A0C;
 
     // ISO Standard SWs
     public static final short SW_WRONG_LENGTH           = (short) 0x6700;
@@ -87,6 +92,8 @@ public final class CardConstants {
     public static final short STUDENT_ID_MAX_LENGTH     = 32;
     public static final short PROFILE_MAX_LENGTH        = 1024;
     public static final short PROFILE_CHUNK_SIZE        = 200;
+    public static final short PHOTO_MAX_LENGTH          = 15360; // 15 KB
+    public static final short PHOTO_CHUNK_SIZE          = 250;
 
     public static final short RAW_TRANSACTION_PAYLOAD_LEN = 116;
     public static final short SIGNED_PAYLOAD_LEN         = 120; // 116 + 4 bytes counter

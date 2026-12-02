@@ -259,11 +259,12 @@ public class SessionManager {
         if (!"9000".equals(statusWord)) {
             return false;
         }
-        if (ins == CardConstants.INS_SET_PROFILE) {
+        if (ins == CardConstants.INS_SET_PROFILE || ins == CardConstants.INS_WRITE_PHOTO) {
             return cla == CardConstants.CLA_PROPRIETARY;
         }
         return ins == CardConstants.INS_INITIALIZE_CARD
                 || ins == CardConstants.INS_GENERATE_KEY_PAIR
+                || ins == CardConstants.INS_CLEAR_PHOTO
                 || ins == CardConstants.INS_SIGN_TRANSACTION;
     }
 

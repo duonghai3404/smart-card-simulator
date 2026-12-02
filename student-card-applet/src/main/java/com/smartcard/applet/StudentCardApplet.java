@@ -15,6 +15,8 @@ public class StudentCardApplet extends Applet {
     private short profileLen;
     private byte[] profileStaging;
     private short stagingProfileLen;
+    private byte[] photoData;
+    private short photoLen;
 
     private KeyPair keyPair;
     private ECPrivateKey privateKey;
@@ -42,6 +44,8 @@ public class StudentCardApplet extends Applet {
         profileLen = (short) 0;
         profileStaging = new byte[CardConstants.PROFILE_MAX_LENGTH];
         stagingProfileLen = (short) 0;
+        photoData = new byte[CardConstants.PHOTO_MAX_LENGTH];
+        photoLen = (short) 0;
 
         transactionCounter = new byte[(short) 4];
         isKeyGenerated = false;
@@ -91,7 +95,8 @@ public class StudentCardApplet extends Applet {
         byte ins = buffer[ISO7816.OFFSET_INS];
 
         if (cla != CardConstants.CLA_PROPRIETARY
-                && !(cla == CardConstants.CLA_PROPRIETARY_CHAIN && ins == CardConstants.INS_SET_PROFILE)) {
+                && !(cla == CardConstants.CLA_PROPRIETARY_CHAIN
+                        && (ins == CardConstants.INS_SET_PROFILE || ins == CardConstants.INS_WRITE_PHOTO))) {
             stagingProfileLen = (short) 0;
             ISOException.throwIt(CardConstants.SW_CLA_NOT_SUPPORTED);
         }
@@ -133,6 +138,18 @@ public class StudentCardApplet extends Applet {
                 break;
             case CardConstants.INS_GET_PROFILE:
                 handleGetProfile(apdu);
+                break;
+            case CardConstants.INS_WRITE_PHOTO:
+                handleWritePhoto(apdu);
+                break;
+            case CardConstants.INS_READ_PHOTO:
+                handleReadPhoto(apdu);
+                break;
+            case CardConstants.INS_GET_PHOTO_INFO:
+                handleGetPhotoInfo(apdu);
+                break;
+            case CardConstants.INS_CLEAR_PHOTO:
+                handleClearPhoto();
                 break;
             case CardConstants.INS_SIGN_TRANSACTION:
                 handleSignTransaction(apdu);
@@ -418,6 +435,67 @@ public class StudentCardApplet extends Applet {
         apdu.setOutgoingAndSend((short) 0, chunkLen);
     }
 
+    private void handleWritePhoto(APDU apdu) {
+        ensureProfileAccessAllowed();
+
+        byte[] buffer = apdu.getBuffer();
+        short offset = Util.makeShort(buffer[ISO7816.OFFSET_P1], buffer[ISO7816.OFFSET_P2]);
+        short bytesRead = apdu.setIncomingAndReceive();
+
+        if (offset < (short) 0
+                || bytesRead <= (short) 0
+                || (short) (offset + bytesRead) > CardConstants.PHOTO_MAX_LENGTH) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
+
+        if (offset == (short) 0) {
+            photoLen = (short) 0;
+        }
+
+        Util.arrayCopy(buffer, ISO7816.OFFSET_CDATA, photoData, offset, bytesRead);
+        short endOffset = (short) (offset + bytesRead);
+        if (endOffset > photoLen) {
+            photoLen = endOffset;
+        }
+    }
+
+    private void handleReadPhoto(APDU apdu) {
+        ensureProfileAccessAllowed();
+
+        if (photoLen == (short) 0) {
+            ISOException.throwIt(CardConstants.SW_PHOTO_NOT_INIT);
+        }
+
+        byte[] buffer = apdu.getBuffer();
+        short offset = Util.makeShort(buffer[ISO7816.OFFSET_P1], buffer[ISO7816.OFFSET_P2]);
+        if (offset < (short) 0 || offset >= photoLen) {
+            ISOException.throwIt(CardConstants.SW_WRONG_DATA);
+        }
+
+        short le = apdu.setOutgoing();
+        short maxChunk = (le <= (short) 0 || le > CardConstants.PHOTO_CHUNK_SIZE)
+                ? CardConstants.PHOTO_CHUNK_SIZE
+                : le;
+        short remaining = (short) (photoLen - offset);
+        short chunkLen = remaining > maxChunk ? maxChunk : remaining;
+
+        apdu.setOutgoingLength(chunkLen);
+        apdu.sendBytesLong(photoData, offset, chunkLen);
+    }
+
+    private void handleGetPhotoInfo(APDU apdu) {
+        ensureProfileAccessAllowed();
+
+        byte[] buffer = apdu.getBuffer();
+        Util.setShort(buffer, (short) 0, photoLen);
+        apdu.setOutgoingAndSend((short) 0, (short) 2);
+    }
+
+    private void handleClearPhoto() {
+        ensureProfileAccessAllowed();
+        photoLen = (short) 0;
+    }
+
     private void handleSignTransaction(APDU apdu) {
         if (cardState != CardConstants.STATE_ACTIVE) {
             ISOException.throwIt(CardConstants.SW_CONDITIONS_NOT_SATISFIED);
@@ -510,6 +588,11 @@ public class StudentCardApplet extends Applet {
             System.arraycopy(profileData, 0, profCopy, 0, profileLen);
         }
 
+        byte[] photoCopy = new byte[photoLen];
+        if (photoLen > 0) {
+            System.arraycopy(photoData, 0, photoCopy, 0, photoLen);
+        }
+
         byte[] sBytes = new byte[0];
         byte[] wBytes = new byte[0];
         if (isKeyGenerated && privateKey != null && publicKey != null) {
@@ -534,6 +617,7 @@ public class StudentCardApplet extends Applet {
                 cardId,
                 stuCopy,
                 profCopy,
+                photoCopy,
                 transactionCounter,
                 isKeyGenerated,
                 sBytes,
@@ -566,6 +650,11 @@ public class StudentCardApplet extends Applet {
         System.arraycopy(restoredProfile, 0, profileData, 0, profLen);
         profileLen = (short) profLen;
         stagingProfileLen = (short) 0;
+
+        byte[] restoredPhoto = snapshot.getPhotoData();
+        int restoredPhotoLen = Math.min(restoredPhoto.length, CardConstants.PHOTO_MAX_LENGTH);
+        System.arraycopy(restoredPhoto, 0, photoData, 0, restoredPhotoLen);
+        photoLen = (short) restoredPhotoLen;
 
         byte[] restoredCounter = snapshot.getTransactionCounter();
         if (restoredCounter.length == 4) {
