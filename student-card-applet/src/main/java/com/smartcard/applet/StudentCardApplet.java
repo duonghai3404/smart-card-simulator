@@ -333,7 +333,7 @@ public class StudentCardApplet extends Applet {
         apdu.setOutgoingAndSend((short) 0, (short) 4);
     }
 
-    private void ensureProfileAccessAllowed() {
+    private void ensureCardAccessible() {
         if (cardState == CardConstants.STATE_UNINITIALIZED) {
             ISOException.throwIt(CardConstants.SW_CARD_NOT_INITIALIZED);
         }
@@ -343,6 +343,10 @@ public class StudentCardApplet extends Applet {
         if (cardState == CardConstants.STATE_TERMINATED) {
             ISOException.throwIt(CardConstants.SW_CARD_TERMINATED);
         }
+    }
+
+    private void ensureProfileAccessAllowed() {
+        ensureCardAccessible();
         if (!pin.isValidated()) {
             ISOException.throwIt(CardConstants.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
@@ -411,7 +415,7 @@ public class StudentCardApplet extends Applet {
     }
 
     private void handleGetProfile(APDU apdu) {
-        ensureProfileAccessAllowed();
+        ensureCardAccessible();
 
         if (profileLen == (short) 0) {
             ISOException.throwIt(CardConstants.SW_PROFILE_NOT_INIT);
@@ -460,7 +464,7 @@ public class StudentCardApplet extends Applet {
     }
 
     private void handleReadPhoto(APDU apdu) {
-        ensureProfileAccessAllowed();
+        ensureCardAccessible();
 
         if (photoLen == (short) 0) {
             ISOException.throwIt(CardConstants.SW_PHOTO_NOT_INIT);
@@ -484,7 +488,7 @@ public class StudentCardApplet extends Applet {
     }
 
     private void handleGetPhotoInfo(APDU apdu) {
-        ensureProfileAccessAllowed();
+        ensureCardAccessible();
 
         byte[] buffer = apdu.getBuffer();
         Util.setShort(buffer, (short) 0, photoLen);

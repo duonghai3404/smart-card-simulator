@@ -104,6 +104,40 @@ public class SessionManager {
         return session;
     }
 
+    public List<SimulatorSession> listActiveSessions() {
+        Instant now = Instant.now();
+        int idleMinutes = properties.getSession().getIdleTimeoutMinutes();
+        return sessionRegistry.findAll().stream()
+                .filter(s -> !s.isExpired(now, idleMinutes))
+                .sorted(java.util.Comparator.comparing(SimulatorSession::getCreatedAt))
+                .toList();
+    }
+
+    public List<String> listSavedCardIds() {
+        return cardStateStore.listCardIds();
+    }
+
+    public CardSnapshot getSessionCardSnapshot(String sessionId) {
+        SimulatorSession session = getSession(sessionId);
+        acquireLock(session);
+        try {
+            if (!session.isAppletInstalled() || session.getAppletInstance() == null) {
+                throw new SimulatorException(ErrorCode.INVALID_SESSION_STATE,
+                        "Applet is not installed in session: " + sessionId);
+            }
+            return session.getAppletInstance().exportSnapshot(session.getAppletAid());
+        } finally {
+            session.getExecutionLock().unlock();
+        }
+    }
+
+    public CardSnapshot getSavedCardSnapshot(String cardId) {
+        byte[] savedBlob = cardStateStore.load(cardId)
+                .orElseThrow(() -> new SimulatorException(ErrorCode.SESSION_NOT_FOUND,
+                        "No persisted snapshot found for cardId: " + cardId));
+        return snapshotCrypto.decrypt(cardId, savedBlob);
+    }
+
     public SimulatorSession installApplet(String sessionId, String appletAid, String installParameters) {
         SimulatorSession session = getSession(sessionId);
         acquireLock(session);

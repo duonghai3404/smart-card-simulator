@@ -239,10 +239,10 @@ class StudentCardAppletTest {
 
         byte[] profileBytes = encodeProfileTlv("SV20260004", "Nguyễn Văn A", "CNTT");
 
-        // Requires PIN verification first
+        // Writing profile requires PIN verification first, while reading profile does not require PIN
         assertEquals(0x6982, simulator.transmitCommand(
                 new CommandAPDU(0x80, 0x40, 0x00, 0x00, profileBytes)).getSW());
-        assertEquals(0x6982, simulator.transmitCommand(
+        assertEquals(CardConstants.SW_PROFILE_NOT_INIT & 0xFFFF, simulator.transmitCommand(
                 new CommandAPDU(0x80, 0x41, 0x00, 0x00, 255)).getSW());
 
         // Verify PIN
@@ -433,16 +433,19 @@ class StudentCardAppletTest {
                 .put((byte) pinBytes.length).put(pinBytes);
         assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x10, 0x00, 0x00, initBuf.array())).getSW());
 
-        // Must fail without PIN verification
-        assertEquals(0x6982, simulator.transmitCommand(new CommandAPDU(0x80, 0x44, 0x00, 0x00, 2)).getSW());
+        // Writing/clearing photo requires PIN verification, while reading photo info/data does not require PIN
+        assertEquals(0x6982, simulator.transmitCommand(
+                new CommandAPDU(0x80, 0x42, 0x00, 0x00, new byte[]{1, 2, 3, 4})).getSW());
+        assertEquals(0x6982, simulator.transmitCommand(
+                new CommandAPDU(0x80, 0x45, 0x00, 0x00)).getSW());
 
-        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("1234"))).getSW());
-
-        // Before writing photo, GET_PHOTO_INFO returns 0 and READ_PHOTO returns 9A0C
+        // Before writing photo, GET_PHOTO_INFO returns 0 and READ_PHOTO returns 9A0C even without PIN
         ResponseAPDU emptyInfo = simulator.transmitCommand(new CommandAPDU(0x80, 0x44, 0x00, 0x00, 2));
         assertEquals(0x9000, emptyInfo.getSW());
         assertArrayEquals(new byte[]{0x00, 0x00}, emptyInfo.getData());
         assertEquals(0x9A0C, simulator.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 250)).getSW());
+
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("1234"))).getSW());
 
         // Write a 9,500-byte simulated JPEG photo in 250-byte chunks (CLA=0x90 intermediate, 0x80 final)
         byte[] largePhoto = new byte[9500];
@@ -456,9 +459,13 @@ class StudentCardAppletTest {
 
         writePhotoInChunks(simulator, largePhoto, 250);
 
-        // Verify GET_PHOTO_INFO & READ_PHOTO
+        // Re-select applet (resets PIN validation) and verify READ_PHOTO still works without PIN
+        assertTrue(simulator.selectApplet(appletAid));
         byte[] readBack = readFullPhoto(simulator, 250);
         assertArrayEquals(largePhoto, readBack);
+
+        // Re-verify PIN before overwriting/clearing
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("1234"))).getSW());
 
         // Overwrite with a smaller 600-byte photo -> length shrinks, no stale tail bytes
         byte[] smallPhoto = new byte[600];

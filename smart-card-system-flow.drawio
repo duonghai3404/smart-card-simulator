@@ -1,0 +1,366 @@
+<mxfile host="app.diagrams.net" modified="2026-12-03T13:45:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="be-sim-applet-flow" name="BE - Simulator - Applet Flow">
+    <mxGraphModel dx="1500" dy="1400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1440" pageHeight="1860" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="LUỒNG HOẠT ĐỘNG CHI TIẾT: BE SERVER ⇄ SIMULATOR SERVICE ⇄ JAVA CARD APPLET" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=19;fontStyle=1;fontColor=#1A237E;" vertex="1" parent="1">
+          <mxGeometry x="120" y="15" width="1200" height="36" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== ACTOR HEADERS & LIFELINES ==================== -->
+        <!-- BE Server -->
+        <mxCell id="hdr-be" value="&lt;b&gt;BE SERVER&lt;/b&gt;&lt;br&gt;(NestJS / Host Client)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#2E7D32;strokeWidth=2;fontSize=13;fontColor=#1B5E20;" vertex="1" parent="1">
+          <mxGeometry x="80" y="70" width="220" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="line-be" value="" style="endArrow=none;dashed=1;html=1;strokeColor=#2E7D32;strokeWidth=2;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="125" as="sourcePoint" />
+            <mxPoint x="190" y="1820" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Simulator Service -->
+        <mxCell id="hdr-sim" value="&lt;b&gt;SIMULATOR SERVICE&lt;/b&gt;&lt;br&gt;(Spring Boot + jCardSim + .enc)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#EF6C00;strokeWidth=2;fontSize=13;fontColor=#E65100;" vertex="1" parent="1">
+          <mxGeometry x="590" y="70" width="260" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="line-sim" value="" style="endArrow=none;dashed=1;html=1;strokeColor=#EF6C00;strokeWidth=2;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="125" as="sourcePoint" />
+            <mxPoint x="720" y="1820" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- StudentCardApplet -->
+        <mxCell id="hdr-app" value="&lt;b&gt;STUDENT CARD APPLET&lt;/b&gt;&lt;br&gt;(EEPROM Persistent + RAM Transient)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E5F5;strokeColor=#6A1B9A;strokeWidth=2;fontSize=13;fontColor=#4A148C;" vertex="1" parent="1">
+          <mxGeometry x="1110" y="70" width="260" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="line-app" value="" style="endArrow=none;dashed=1;html=1;strokeColor=#6A1B9A;strokeWidth=2;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="125" as="sourcePoint" />
+            <mxPoint x="1240" y="1820" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== PHASE 1 ==================== -->
+        <mxCell id="p1-banner" value="PHASE 1: ĐỒNG BỘ, TẠO SESSION &amp; CÀI ĐẶT APPLET" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1565C0;fontStyle=1;fontSize=12;fontColor=#0D47A1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="145" width="1360" height="28" as="geometry" />
+        </mxCell>
+
+        <!-- Step 1 -->
+        <mxCell id="s1-req" value="1. GET /api/v1/simulators (Bearer Token)" style="html=1;verticalAlign=bottom;endArrow=block;edgeStyle=elbowEdgeStyle;elbow=vertical;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="200" as="sourcePoint" />
+            <mxPoint x="720" y="200" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s1-res" value="200 OK: { sessions[] (RAM), savedCardIds[] (./simulator-data/cards/*.enc) }" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="232" as="sourcePoint" />
+            <mxPoint x="190" y="232" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 2 -->
+        <mxCell id="s2-req" value="2. POST /api/v1/simulators { cardId, profile: &quot;STUDENT_CARD_V1&quot; }" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="275" as="sourcePoint" />
+            <mxPoint x="720" y="275" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s2-note" value="Nếu có &amp;lt;cardId&amp;gt;.enc → giải mã AES-256-GCM &amp;amp; restoreSnapshot()&#xa;Nếu chưa có → tạo CardSimulator trắng (status = READY)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF8E1;strokeColor=#EF6C00;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="565" y="288" width="310" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="s2-res" value="201 Created: { sessionId, cardId, status: READY | APPLET_INSTALLED }" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="355" as="sourcePoint" />
+            <mxPoint x="190" y="355" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 3 -->
+        <mxCell id="s3-req1" value="3. POST .../applet/install { appletAid: &quot;&amp;lt;AID 5–16B ISO 7816-5&amp;gt;&quot; (vd: F05353430101) }" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="395" as="sourcePoint" />
+            <mxPoint x="720" y="395" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s3-req2" value="JCardSimAdapter.installApplet() + AppletLifecycleHook" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=2;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="415" as="sourcePoint" />
+            <mxPoint x="1240" y="415" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s3-res2" value="StudentCardApplet.install() → đăng ký AID &amp; cấp phát EEPROM/RAM" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="445" as="sourcePoint" />
+            <mxPoint x="720" y="445" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s3-res1" value="200 OK: { status: &quot;APPLET_INSTALLED&quot;, appletAid } (lưu .enc)" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="468" as="sourcePoint" />
+            <mxPoint x="190" y="468" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== PHASE 2 ==================== -->
+        <mxCell id="p2-banner" value="PHASE 2: SELECT APPLET, KHỞI TẠO THẺ &amp; SINH KHÓA ECDSA P-256" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1565C0;fontStyle=1;fontSize=12;fontColor=#0D47A1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="495" width="1360" height="28" as="geometry" />
+        </mxCell>
+
+        <!-- Step 4: SELECT -->
+        <mxCell id="s4-req1" value="4. POST .../apdu { command: &quot;00A40400 + Lc + &amp;lt;appletAid&amp;gt;&quot; } (SELECT)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="550" as="sourcePoint" />
+            <mxPoint x="720" y="550" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s4-req2" value="CommandAPDU(00 A4 04 00 ...)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=2;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="568" as="sourcePoint" />
+            <mxPoint x="1240" y="568" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s4-res2" value="select(): pin.reset(), stagingProfileLen=0 → 9000" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="595" as="sourcePoint" />
+            <mxPoint x="720" y="595" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s4-res1" value="200 OK: { statusWord: &quot;9000&quot; } (Session → ACTIVE)" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="615" as="sourcePoint" />
+            <mxPoint x="190" y="615" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 5: INITIALIZE_CARD -->
+        <mxCell id="s5-req1" value="5. POST .../apdu { 80 10 00 00: proto(1B)+cardId(16B)+stuId+PIN(4–8B) }" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="655" as="sourcePoint" />
+            <mxPoint x="720" y="655" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s5-req2" value="INS_INITIALIZE_CARD (0x10)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=2;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="672" as="sourcePoint" />
+            <mxPoint x="1240" y="672" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s5-res2" value="Lưu cardId, studentId, OwnerPIN (EEPROM), state=INITIALIZED → 9000" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="698" as="sourcePoint" />
+            <mxPoint x="720" y="698" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s5-res1" value="Persist .enc (AES-256-GCM) → 200 OK: { statusWord: &quot;9000&quot; }" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="720" as="sourcePoint" />
+            <mxPoint x="190" y="720" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 6: KEYGEN & GET_PUBLIC_KEY -->
+        <mxCell id="s6-req1" value="6. POST .../apdu (80 30 00 00 GENERATE_KEY_PAIR → 80 31 00 00 43 GET_PUBLIC_KEY)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="762" as="sourcePoint" />
+            <mxPoint x="720" y="762" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s6-req2" value="Sinh KeyPair ECDSA secp256r1 (0x30) &amp; đọc Public Key (0x31)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=2;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="780" as="sourcePoint" />
+            <mxPoint x="1240" y="780" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s6-res2" value="PrivateKey giữ kín; trả 01 41 04||X(32B)||Y(32B) + 9000" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="806" as="sourcePoint" />
+            <mxPoint x="720" y="806" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s6-res1" value="Persist .enc → BE nhận &amp; lưu Public Key (65B) vào DB" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="828" as="sourcePoint" />
+            <mxPoint x="190" y="828" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== PHASE 3 ==================== -->
+        <mxCell id="p3-banner" value="PHASE 3: XÁC THỰC PIN, ĐỌC/GHI HỒ SƠ TLV (≤ 1KB) &amp; ẢNH JPEG (≤ 15KB) THEO CHUNK" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1565C0;fontStyle=1;fontSize=12;fontColor=#0D47A1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="855" width="1360" height="28" as="geometry" />
+        </mxCell>
+
+        <!-- Step 7: VERIFY_PIN -->
+        <mxCell id="s7-req1" value="7. POST .../apdu { 80 20 00 00 + pinLen + PIN } (VERIFY_PIN)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="910" as="sourcePoint" />
+            <mxPoint x="720" y="910" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s7-req2" value="OwnerPIN.check()" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=2;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="925" as="sourcePoint" />
+            <mxPoint x="1240" y="925" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s7-res2" value="Đúng → 9000 (validated=true) | Sai → 63Cx | Hết lần → 6983 (BLOCKED)" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="952" as="sourcePoint" />
+            <mxPoint x="720" y="952" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s7-res1" value="Persist .enc (triesRemaining / state) → 200 OK: { statusWord }" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="974" as="sourcePoint" />
+            <mxPoint x="190" y="974" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 8: SET_PROFILE & GET_PROFILE -->
+        <mxCell id="s8-req1" value="8. SET_PROFILE (90 40... chunk 200B → 80 40... gói cuối) | GET_PROFILE (80 41 P1 P2)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="1015" as="sourcePoint" />
+            <mxPoint x="720" y="1015" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s8-req2" value="Ghi vào profileStaging → gói cuối CLA=80 validate TLV (0x01..0x07)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=2;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1032" as="sourcePoint" />
+            <mxPoint x="1240" y="1032" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s8-res2" value="Copy sang profileData (≤1024B) hoặc trả chunk 200B + 9000" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="1058" as="sourcePoint" />
+            <mxPoint x="720" y="1058" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s8-res1" value="Gói cuối CLA=80 → Persist .enc → Trả 9000 / TLV bytes" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1080" as="sourcePoint" />
+            <mxPoint x="190" y="1080" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 9: WRITE_PHOTO & READ_PHOTO -->
+        <mxCell id="s9-req1" value="9. WRITE_PHOTO (90 42 P1 P2... → 80 42 P1 P2..., chunk 250B JPEG) | READ_PHOTO (80 43)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="1122" as="sourcePoint" />
+            <mxPoint x="720" y="1122" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s9-req2" value="Kiểm tra PIN; ghi/đọc photoData (≤15360B) tại offset (P1&amp;lt;&amp;lt;8)|P2" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=2;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1140" as="sourcePoint" />
+            <mxPoint x="1240" y="1140" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s9-res2" value="Offset=0 tự reset ảnh cũ; 8044 trả 2B photoLen; 8045 CLEAR_PHOTO → 9000" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="1168" as="sourcePoint" />
+            <mxPoint x="720" y="1168" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s9-res1" value="Gói cuối CLA=80 / CLEAR_PHOTO → Persist .enc (v2) → 200 OK { data, statusWord: &quot;9000&quot; }" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1192" as="sourcePoint" />
+            <mxPoint x="190" y="1192" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== PHASE 4 ==================== -->
+        <mxCell id="p4-banner" value="PHASE 4: KÝ GIAO DỊCH &amp; XÁC THỰC CHỮ KÝ (ECDSA P-256)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1565C0;fontStyle=1;fontSize=12;fontColor=#0D47A1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1220" width="1360" height="28" as="geometry" />
+        </mxCell>
+
+        <!-- Step 10: SIGN_TRANSACTION -->
+        <mxCell id="s10-req1" value="10. POST .../apdu { 80 50 00 00 74 &amp;lt;116B: payId, cardId, amount, challenge...&amp;gt; }" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="1275" as="sourcePoint" />
+            <mxPoint x="720" y="1275" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s10-req2" value="INS_SIGN_TRANSACTION (0x50)" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=2;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1292" as="sourcePoint" />
+            <mxPoint x="1240" y="1292" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s10-note" value="1. Kiểm tra PIN validated &amp; KeyGenerated&#xa;2. Tăng transactionCounter (+1)&#xa;3. Ghép 120B (116B + 4B counter) trong transientBuffer (RAM)&#xa;4. Ký ECDSA-SHA256 → convert DER sang R||S (64B)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE4EC;strokeColor=#AD1457;fontSize=11;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="1065" y="1305" width="350" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="s10-res2" value="Trả counter(4B) + 40 + R||S(64B) + 9000" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="1398" as="sourcePoint" />
+            <mxPoint x="720" y="1398" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s10-res1" value="Persist .enc (counter mới) → 200 OK: { data: counter + sig }" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1420" as="sourcePoint" />
+            <mxPoint x="190" y="1420" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s10-be-verify" value="BE Verify: crypto.verify(pubKeyPEM, payload(116B)+counter(4B), sig(64B), dsaEncoding:'ieee-p1363')" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCEDC8;strokeColor=#558B2F;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="45" y="1435" width="310" height="44" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== PHASE 5 ==================== -->
+        <mxCell id="p5-banner" value="PHASE 5: INSPECT DỮ LIỆU THẺ &amp; RESET / ĐÓNG SESSION" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1565C0;fontStyle=1;fontSize=12;fontColor=#0D47A1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1505" width="1360" height="28" as="geometry" />
+        </mxCell>
+
+        <!-- Step 11: Inspect -->
+        <mxCell id="s11-req1" value="11. GET /api/v1/simulators/{sessionId}/card  hoặc  GET .../cards/{cardId}" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="1560" as="sourcePoint" />
+            <mxPoint x="720" y="1560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s11-req2" value="exportSnapshot() (nếu qua sessionId) hoặc đọc &amp; giải mã .enc (nếu qua cardId)" style="html=1;verticalAlign=bottom;endArrow=block;dashed=1;rounded=0;strokeColor=#EF6C00;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1582" as="sourcePoint" />
+            <mxPoint x="1240" y="1582" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s11-res2" value="CardSnapshot (ẩn PIN &amp; Private Key)" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#6A1B9A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1240" y="1608" as="sourcePoint" />
+            <mxPoint x="720" y="1608" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s11-res1" value="200 OK: { cardState, studentId, publicKeyHex, counter, profile{}, photoBytes, photoBase64 }" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1632" as="sourcePoint" />
+            <mxPoint x="190" y="1632" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 12: Reset / Terminate -->
+        <mxCell id="s12-req1" value="12. POST .../reset { mode: RESET_CARD | RECREATE }  |  DELETE /api/v1/simulators/{id}" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#1565C0;strokeWidth=2;fontSize=11;fontStyle=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="190" y="1685" as="sourcePoint" />
+            <mxPoint x="720" y="1685" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s12-req2" value="RESET_CARD: simulator.reset() (giữ EEPROM, xóa RAM/PIN) | RECREATE: xóa .enc" style="html=1;verticalAlign=bottom;endArrow=block;rounded=0;strokeColor=#EF6C00;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1705" as="sourcePoint" />
+            <mxPoint x="1240" y="1705" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="s12-res1" value="200 OK: { status: APPLET_INSTALLED | READY | TERMINATED }" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;rounded=0;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=11;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1738" as="sourcePoint" />
+            <mxPoint x="190" y="1738" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

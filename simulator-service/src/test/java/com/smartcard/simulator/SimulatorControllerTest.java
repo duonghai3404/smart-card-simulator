@@ -251,5 +251,40 @@ class SimulatorControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.statusWord").value("9000"))
                 .andExpect(jsonPath("$.data.data").value(chunk2Hex));
+
+        // List active sessions & savedCardIds
+        mockMvc.perform(get("/api/v1/simulators")
+                        .header("Authorization", TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.sessions[?(@.sessionId=='" + sessionId + "')].cardId").value("card_custom"))
+                .andExpect(jsonPath("$.data.savedCardIds[?(@=='card_custom')]").exists());
+
+        // Write a small photo (4 bytes: FFD8FFD9) and inspect card details by sessionId & cardId
+        mockMvc.perform(post("/api/v1/simulators/{id}/apdu", sessionId)
+                        .header("Authorization", TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"command\":\"8042000004FFD8FFD9\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.statusWord").value("9000"));
+
+        mockMvc.perform(get("/api/v1/simulators/{id}/card", sessionId)
+                        .header("Authorization", TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.cardId").value("card_custom"))
+                .andExpect(jsonPath("$.data.cardState").value("INITIALIZED"))
+                .andExpect(jsonPath("$.data.studentId").value("SV001"))
+                .andExpect(jsonPath("$.data.pinInitialized").value(true))
+                .andExpect(jsonPath("$.data.pinTriesRemaining").value(3))
+                .andExpect(jsonPath("$.data.profile.studentCode").value("SV001"))
+                .andExpect(jsonPath("$.data.photoBytes").value(4))
+                .andExpect(jsonPath("$.data.photoBase64").value("/9j/2Q=="));
+
+        mockMvc.perform(get("/api/v1/simulators/cards/{cardId}", "card_custom")
+                        .header("Authorization", TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.studentId").value("SV001"))
+                .andExpect(jsonPath("$.data.photoBytes").value(4))
+                .andExpect(jsonPath("$.data.photoBase64").value("/9j/2Q=="));
     }
 }

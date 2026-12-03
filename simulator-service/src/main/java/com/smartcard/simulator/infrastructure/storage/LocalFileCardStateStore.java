@@ -11,8 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Stores encrypted virtual card snapshots on local disk under simulator.storage.local-dir.
@@ -80,6 +82,29 @@ public class LocalFileCardStateStore implements CardStateStore {
         } catch (IOException e) {
             throw new SimulatorException(ErrorCode.SIMULATOR_INTERNAL_ERROR,
                     "Failed to delete local card snapshot for cardId=" + cardId, e.getMessage());
+        }
+    }
+
+    @Override
+    public List<String> listCardIds() {
+        if (!properties.getStorage().isEnabled()) {
+            return List.of();
+        }
+        Path baseDir = Paths.get(properties.getStorage().getLocalDir()).toAbsolutePath().normalize();
+        if (!Files.isDirectory(baseDir)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.list(baseDir)) {
+            return files
+                    .filter(Files::isRegularFile)
+                    .map(p -> p.getFileName().toString())
+                    .filter(name -> name.endsWith(".enc"))
+                    .map(name -> name.substring(0, name.length() - 4))
+                    .sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new SimulatorException(ErrorCode.SIMULATOR_INTERNAL_ERROR,
+                    "Failed to list local card snapshots", e.getMessage());
         }
     }
 

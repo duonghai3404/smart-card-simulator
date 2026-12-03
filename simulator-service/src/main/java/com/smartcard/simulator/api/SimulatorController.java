@@ -1,5 +1,7 @@
 package com.smartcard.simulator.api;
 
+import com.smartcard.applet.CardConstants;
+import com.smartcard.applet.CardSnapshot;
 import com.smartcard.simulator.api.dto.ApiResponse;
 import com.smartcard.simulator.api.dto.SimulatorDtos.*;
 import com.smartcard.simulator.api.exception.ErrorCode;
@@ -14,7 +16,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 @RestController
@@ -22,6 +30,7 @@ import java.util.regex.Pattern;
 public class SimulatorController {
 
     private static final Pattern HEX_PATTERN = Pattern.compile("^[0-9A-Fa-f]+$");
+    private static final HexFormat HEX = HexFormat.of().withUpperCase();
     private static final int MIN_APDU_HEX_CHARS = 8; // 4 bytes: CLA INS P1 P2
 
     private final SessionManager sessionManager;
@@ -31,6 +40,15 @@ public class SimulatorController {
                                SimulatorProperties properties) {
         this.sessionManager = sessionManager;
         this.properties = properties;
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<ListSimulatorsResponse>> listSimulators() {
+        List<SessionStatusResponse> sessions = sessionManager.listActiveSessions().stream()
+                .map(this::toSessionStatusResponse)
+                .toList();
+        List<String> savedCardIds = sessionManager.listSavedCardIds();
+        return ResponseEntity.ok(ApiResponse.ok(new ListSimulatorsResponse(sessions, savedCardIds)));
     }
 
     @PostMapping
@@ -51,7 +69,11 @@ public class SimulatorController {
     public ResponseEntity<ApiResponse<SessionStatusResponse>> getSessionStatus(
             @PathVariable("sessionId") String sessionId) {
         SimulatorSession session = sessionManager.getSession(sessionId);
-        SessionStatusResponse data = new SessionStatusResponse(
+        return ResponseEntity.ok(ApiResponse.ok(toSessionStatusResponse(session)));
+    }
+
+    private SessionStatusResponse toSessionStatusResponse(SimulatorSession session) {
+        return new SessionStatusResponse(
                 session.getSessionId(),
                 session.getCardId(),
                 session.getStatus().name(),
@@ -64,7 +86,6 @@ public class SimulatorController {
                 session.getLastActivityAt(),
                 session.getExpiresAt()
         );
-        return ResponseEntity.ok(ApiResponse.ok(data));
     }
 
     @PostMapping("/{sessionId}/applet/install")
@@ -124,6 +145,21 @@ public class SimulatorController {
         return ResponseEntity.ok(ApiResponse.ok(data));
     }
 
+    @GetMapping("/{sessionId}/card")
+    public ResponseEntity<ApiResponse<CardDetailsResponse>> getSessionCardDetails(
+            @PathVariable("sessionId") String sessionId) {
+        SimulatorSession session = sessionManager.getSession(sessionId);
+        CardSnapshot snapshot = sessionManager.getSessionCardSnapshot(sessionId);
+        return ResponseEntity.ok(ApiResponse.ok(toCardDetailsResponse(session.getCardId(), snapshot)));
+    }
+
+    @GetMapping("/cards/{cardId}")
+    public ResponseEntity<ApiResponse<CardDetailsResponse>> getSavedCardDetails(
+            @PathVariable("cardId") String cardId) {
+        CardSnapshot snapshot = sessionManager.getSavedCardSnapshot(cardId);
+        return ResponseEntity.ok(ApiResponse.ok(toCardDetailsResponse(cardId, snapshot)));
+    }
+
     @DeleteMapping("/{sessionId}")
     public ResponseEntity<ApiResponse<TerminateSessionResponse>> terminateSession(
             @PathVariable("sessionId") String sessionId) {
@@ -158,5 +194,99 @@ public class SimulatorController {
             throw new SimulatorException(errorCode,
                     fieldName + " must have an even number of hexadecimal characters");
         }
+    }
+
+    private CardDetailsResponse toCardDetailsResponse(String cardId, CardSnapshot snapshot) {
+        byte[] cardIdBytes = snapshot.getCardId();
+        String cardIdHex = cardIdBytes.length > 0 ? HEX.formatHex(cardIdBytes) : "";
+
+        byte[] studentIdBytes = snapshot.getStudentId();
+        String studentId = studentIdBytes.length > 0
+                ? new String(studentIdBytes, StandardCharsets.UTF_8)
+                : "";
+
+        byte[] pubKeyBytes = snapshot.getPublicKeyW();
+        String publicKeyHex = (snapshot.isKeyGenerated() && pubKeyBytes.length > 0)
+                ? HEX.formatHex(pubKeyBytes)
+                : null;
+
+        long counter = parseUnsignedIntBigEndian(snapshot.getTransactionCounter());
+        byte[] profileBytes = snapshot.getProfileData();
+        Map<String, String> profile = parseProfileTlv(profileBytes);
+
+        byte[] photoBytes = snapshot.getPhotoData();
+        String photoBase64 = photoBytes.length > 0
+                ? Base64.getEncoder().encodeToString(photoBytes)
+                : null;
+
+        return new CardDetailsResponse(
+                cardId,
+                snapshot.getAppletAid(),
+                mapCardState(snapshot.getCardState()),
+                cardIdHex,
+                studentId,
+                snapshot.getPinBytes().length > 0,
+                snapshot.getPinTriesRemaining() & 0xFF,
+                snapshot.isKeyGenerated(),
+                publicKeyHex,
+                counter,
+                profileBytes.length,
+                profile,
+                photoBytes.length,
+                photoBase64
+        );
+    }
+
+    private static long parseUnsignedIntBigEndian(byte[] bytes) {
+        if (bytes == null || bytes.length < 4) {
+            return 0L;
+        }
+        return ((long) (bytes[0] & 0xFF) << 24)
+                | ((long) (bytes[1] & 0xFF) << 16)
+                | ((long) (bytes[2] & 0xFF) << 8)
+                | (long) (bytes[3] & 0xFF);
+    }
+
+    private static String mapCardState(byte state) {
+        return switch (state) {
+            case CardConstants.STATE_UNINITIALIZED -> "UNINITIALIZED";
+            case CardConstants.STATE_INITIALIZED -> "INITIALIZED";
+            case CardConstants.STATE_ACTIVE -> "ACTIVE";
+            case CardConstants.STATE_BLOCKED -> "BLOCKED";
+            case CardConstants.STATE_TERMINATED -> "TERMINATED";
+            default -> "UNKNOWN_" + (state & 0xFF);
+        };
+    }
+
+    private static Map<String, String> parseProfileTlv(byte[] data) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (data == null || data.length < 3 || data[0] != CardConstants.PROFILE_SCHEMA_VERSION) {
+            return result;
+        }
+        int pos = 1;
+        while (pos + 2 <= data.length) {
+            byte tag = data[pos++];
+            int len = data[pos++] & 0xFF;
+            if (pos + len > data.length) {
+                break;
+            }
+            String value = new String(data, pos, len, StandardCharsets.UTF_8);
+            pos += len;
+            result.put(mapProfileTag(tag), value);
+        }
+        return result;
+    }
+
+    private static String mapProfileTag(byte tag) {
+        return switch (tag) {
+            case CardConstants.PROFILE_TAG_STUDENT_CODE -> "studentCode";
+            case CardConstants.PROFILE_TAG_FULL_NAME -> "fullName";
+            case CardConstants.PROFILE_TAG_EMAIL -> "email";
+            case CardConstants.PROFILE_TAG_FACULTY -> "faculty";
+            case CardConstants.PROFILE_TAG_MAJOR -> "major";
+            case CardConstants.PROFILE_TAG_CLASS_NAME -> "className";
+            case CardConstants.PROFILE_TAG_ACADEMIC_YEAR -> "academicYear";
+            default -> String.format("tag_0x%02X", tag & 0xFF);
+        };
     }
 }

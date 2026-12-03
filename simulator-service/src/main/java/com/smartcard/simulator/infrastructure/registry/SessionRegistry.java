@@ -12,5 +12,6 @@ public interface SessionRegistry {
     void remove(String sessionId);
     boolean exists(String sessionId);
     int countActive();
+    List<SimulatorSession> findAll();
     List<SimulatorSession> findExpiredSessions(Instant now, int idleTimeoutMinutes);
 }
