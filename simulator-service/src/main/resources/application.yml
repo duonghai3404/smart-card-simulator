@@ -9,7 +9,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       show-details: always
@@ -17,8 +17,8 @@ management:
 simulator:
   session:
     ttl-minutes: 30
-    idle-timeout-minutes: 10
-    cleanup-interval-seconds: 60
+    idle-timeout-minutes: 1
+    cleanup-interval-seconds: 15
     max-concurrent-sessions: 100
   apdu:
     max-command-bytes: 65535

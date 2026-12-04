@@ -103,6 +103,18 @@ public final class CardConstants {
     public static final byte ALG_ECDSA_P256             = (byte) 0x01;
 
     // -------------------------------------------------------------
+    // CARD CAPABILITIES (GET_CARD_CAPABILITIES 0x51)
+    // -------------------------------------------------------------
+    public static final byte APPLET_VERSION_MAJOR       = (byte) 0x01;
+    public static final byte APPLET_VERSION_MINOR       = (byte) 0x00;
+    public static final short CAP_ECDSA_P256            = (short) 0x0001; // Bit 0
+    public static final short CAP_AES                   = (short) 0x0002; // Bit 1
+    public static final short CAP_SHA256                = (short) 0x0004; // Bit 2
+    public static final short CAP_AES_GCM               = (short) 0x0008; // Bit 3
+    public static final short CAP_TRANSACTION_COUNTER   = (short) 0x0010; // Bit 4
+    public static final short SHORT_APDU_MAX_DATA_LEN   = (short) 255;
+
+    // -------------------------------------------------------------
     // STUDENT PROFILE TLV SCHEMA (Version 1)
     // -------------------------------------------------------------
     public static final byte PROFILE_SCHEMA_VERSION     = (byte) 0x01;

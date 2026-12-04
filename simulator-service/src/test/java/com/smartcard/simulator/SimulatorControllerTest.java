@@ -286,5 +286,11 @@ class SimulatorControllerTest {
                 .andExpect(jsonPath("$.data.studentId").value("SV001"))
                 .andExpect(jsonPath("$.data.photoBytes").value(4))
                 .andExpect(jsonPath("$.data.photoBase64").value("/9j/2Q=="));
+
+        // Verify simulator metrics are registered and exposed via Actuator
+        mockMvc.perform(get("/actuator/metrics/simulator.apdu_requests_total")
+                        .header("Authorization", TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("simulator.apdu_requests_total"));
     }
 }

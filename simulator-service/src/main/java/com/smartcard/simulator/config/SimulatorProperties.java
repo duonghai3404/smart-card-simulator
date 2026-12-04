@@ -46,8 +46,8 @@ public class SimulatorProperties {
 
     public static class SessionConfig {
         private int ttlMinutes = 30;
-        private int idleTimeoutMinutes = 10;
-        private int cleanupIntervalSeconds = 60;
+        private int idleTimeoutMinutes = 1;
+        private int cleanupIntervalSeconds = 15;
         private int maxConcurrentSessions = 100;
 
         public int getTtlMinutes() {
