@@ -27,6 +27,7 @@ simulator:
     service-token: ${SIMULATOR_SERVICE_TOKEN:dev-simulator-secret-token-12345}
     jwt-secret: ${SIMULATOR_JWT_SECRET:dev-simulator-internal-jwt-secret-32bytes}
     jwt-required: ${SIMULATOR_JWT_REQUIRED:true}
+    rate-limit-per-second: ${SIMULATOR_RATE_LIMIT_PER_SECOND:100}
   storage:
     enabled: ${SIMULATOR_STORAGE_ENABLED:true}
     local-dir: ${SIMULATOR_STORAGE_DIR:./simulator-data/cards}

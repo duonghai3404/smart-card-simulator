@@ -1,93 +1,77 @@
-# Smart Card Simulator Service — Backend Integration Specification
+# Smart Card Simulator Service — Backend Integration Specification (v2.0)
 
-**Version:** `1.0.0`  
-**Target Consumer:** Backend Service (NestJS / TypeScript)  
+**Version:** `2.0.0`  
+**Target Consumer:** Backend Service (NestJS / Go / TypeScript)  
 **Runtime:** Java 21 / Spring Boot `3.3.5` / `jCardSim 3.0.5.11`
 
 ---
 
 ## 1. Tổng quan & Quy ước kết nối
 
-### 1.1. Endpoint & Authentication
-| Tham số | Giá trị mặc định (Local) | Biến môi trường | Ghi chú |
+### 1.1. Endpoint & Authentication 2 lớp
+Mọi request gọi vào `/api/v1/simulators/**` và `/actuator/metrics/**` đều đi qua **3 lớp bảo vệ**:
+1. **Rate Limiter (`RateLimitFilter`):** Mặc định `100 req/s` (`SIMULATOR_RATE_LIMIT_PER_SECOND`). Vượt ngưỡng trả `429 RATE_LIMIT_EXCEEDED`.
+2. **Tầng 1 — Service Authentication (`Authorization`):** Chỉ hệ thống Backend sở hữu `SIMULATOR_SERVICE_TOKEN` mới được phép truy cập Simulator (`401 UNAUTHORIZED` nếu thiếu/sai).
+3. **Tầng 2 — Internal Scoped JWT (`X-Internal-Token`):** JWT ngắn hạn ký bằng **HS256** với `SIMULATOR_JWT_SECRET`, chứa `exp` và `scopes` (hoặc `role: "ADMIN"`). Thiếu hoặc hết hạn → `401 UNAUTHORIZED`; không đủ scope → `403 FORBIDDEN`.
+
+| Tham số | Giá trị mặc định (Dev) | Biến môi trường | Ghi chú |
 | :--- | :--- | :--- | :--- |
-| **Base URL** | `http://localhost:8080` *(hoặc `:8081`)* | — | Docker nội bộ: `http://simulator:8080` |
+| **Base URL** | `http://localhost:8080` *(hoặc `:8081`)* | `SERVER_PORT` | Docker nội bộ: `http://simulator:8080` |
 | **Content-Type** | `application/json` | — | Bắt buộc cho mọi `POST` request |
-| **Auth Header** | `Authorization: Bearer <token>` | `SIMULATOR_SERVICE_TOKEN` | Mặc định dev: `dev-simulator-secret-token-12345`. Riêng `/actuator/health`, `/actuator/info` không cần auth. |
-| **Internal JWT Header** | `X-Internal-Token: <hs256_jwt>` | `SIMULATOR_JWT_SECRET` | Mặc định dev: `dev-simulator-internal-jwt-secret-32bytes`. JWT HS256 ngắn hạn chứa `exp` và `scopes` (`card:use`, `card:provision`, `card:admin`, `system:read`) hoặc `role: "ADMIN"`. |
+| **Header 1 (BE Gate)** | `Authorization: Bearer <token>` | `SIMULATOR_SERVICE_TOKEN` | Dev: `dev-simulator-secret-token-12345`. Miễn cho `/actuator/health`, `/actuator/info`. |
+| **Header 2 (Scope JWT)** | `X-Internal-Token: <hs256_jwt>` | `SIMULATOR_JWT_SECRET` | Dev: `dev-simulator-internal-jwt-secret-32bytes`. Bật/tắt qua `SIMULATOR_JWT_REQUIRED` (mặc định `true`). |
+| **Master Key (.enc)** | Base64 32-byte AES key | `SIMULATOR_MASTER_KEY` | Mã hóa AES-256-GCM cho snapshot trên đĩa (`SIMULATOR_STORAGE_DIR`). |
 
-### 1.2. Giới hạn & Ràng buộc vận hành (SLA / Constraints)
-- **Session TTL:** `30 phút` kể từ lúc tạo; **Idle Timeout:** `1 phút` không có hoạt động (dọn dẹp mỗi `15 giây`).
+### 1.2. Bảng phân quyền theo Scope (`X-Internal-Token`)
+| Scope | API / Lệnh APDU được phép |
+| :--- | :--- |
+| `card:use` | `POST /api/v1/simulators`, `GET /{id}/status`, `DELETE /{id}`, `POST /{id}/reset` (`RESET_CARD`), và các APDU thường (`SELECT`, `0x11`, `0x12`, `0x20`, `0x21`, `0x22`, `0x31`, `0x32`, `0x40`–`0x45`, `0x50`, `0x51`). |
+| `card:provision` | `POST /{id}/applet/install`, APDU `INITIALIZE_CARD` (`0x10`), `GENERATE_KEY_PAIR` (`0x30`). |
+| `card:admin` | `POST /{id}/reset` (`RECREATE`), APDU `BLOCK_CARD` (`0x60`), `UNBLOCK_CARD` (`0x61` — cả `P1=00` và `P1=01`), `TERMINATE_CARD` (`0x62`). |
+| `system:read` | `GET /api/v1/simulators`, `GET /{id}/card`, `GET /cards/{cardId}`, `GET /actuator/metrics/**`. |
+
+> Nếu payload JWT có `"role": "ADMIN"`, Simulator tự động cấp đủ cả 4 scope trên.
+
+### 1.3. Ràng buộc vận hành (SLA & Constraints)
+- **Session Timeout:** Absolute TTL `30 phút`; **Idle Timeout `1 phút`** không có lệnh; Background `@Scheduled` dọn dẹp mỗi **`15 giây`**.
 - **Số session đồng thời tối đa:** `100` (`429 SESSION_LIMIT_EXCEEDED`).
-- **Concurrency trên mỗi Session:** Simulator giữ `ExecutionLock` theo từng `sessionId`. BE **phải gửi tuần tự** từng lệnh APDU trên cùng `sessionId`; gửi song song sẽ nhận `409 SESSION_BUSY`.
-- **APDU Payload:** Tối đa `65535 bytes` (`413 APDU_TOO_LARGE`). Chuỗi `command` phải là HEX viết liền (`[0-9A-Fa-f]+`), độ dài chẵn, tối thiểu `8` ký tự (`4` bytes).
-- **Persistence (AES-256-GCM):** Khi truyền `cardId` lúc tạo session, Simulator tự động mã hóa snapshot Applet xuống `./simulator-data/cards/<cardId>.enc` sau các lệnh làm thay đổi trạng thái thẻ (`INITIALIZE_CARD`, `VERIFY_PIN`, `CHANGE_PIN`, `GENERATE_KEY_PAIR`, `SIGN_TRANSACTION`, `CLEAR_PHOTO`, gói cuối `CLA=80` của `SET_PROFILE` và `WRITE_PHOTO`). Khi Simulator restart, gọi lại `POST /api/v1/simulators` với cùng `cardId` sẽ tự khôi phục toàn bộ trạng thái thẻ về `APPLET_INSTALLED`.
+- **Concurrency trên mỗi Session:** Khóa tuần tự theo `sessionId`. Gửi song song trên cùng `sessionId` → `409 SESSION_BUSY`.
+- **APDU Execution Timeout:** `5000 ms` (`simulator.apdu.execution-timeout-ms`). Quá hạn → `503 SIMULATOR_UNAVAILABLE`.
+- **APDU Payload:** Tối đa `65535 bytes` (`413 APDU_TOO_LARGE`). HEX viết liền `[0-9A-Fa-f]+`, độ dài chẵn, tối thiểu `8` ký tự (`4` bytes).
+- **Bảo mật dữ liệu 2 lớp:**
+  - *Trong Applet (RAM thẻ ảo):* Hồ sơ TLV (`SET_PROFILE`) được mã hóa **AES-128-CBC + PKCS#7 + IV ngẫu nhiên 16B + SHA-256 Encrypt-then-MAC** (`CryptoManager`).
+  - *Trên ổ đĩa Simulator:* Toàn bộ `CardSnapshot` được mã hóa **AES-256-GCM** (gắn AAD theo `cardId`) lưu tại `./simulator-data/cards/<cardId>.enc`. Tự động khôi phục khi gọi lại `POST /api/v1/simulators` với cùng `cardId`.
+- **Logging:** Xuất log dạng **Structured JSON** (`timestamp`, `level`, `service`, `thread`, `logger`, `message`), không ghi PIN hay private key.
 
-### 1.3. Envelope Response chuẩn (TypeScript Contract)
-
+### 1.4. Envelope Response chuẩn (TypeScript)
 ```ts
 export interface SimulatorApiResponse<T> {
   success: boolean;
   data?: T;
   error?: {
-    code: SimulatorErrorCode;
+    code: string;
     message: string;
     details: unknown | null;
   };
 }
 ```
 
-> **Nguyên tắc xử lý lỗi 2 tầng cho BE:**
-> 1. **Tầng HTTP (`success: false`):** Lỗi giao tiếp, xác thực, sai trạng thái session, hoặc APDU sai định dạng HEX.
-> 2. **Tầng Java Card (`success: true`, HTTP `200 OK`):** Simulator đã chuyển lệnh vào thẻ thành công. BE **bắt buộc** kiểm tra `data.statusWord` (`"9000"` = thành công; mọi mã khác như `"63C2"`, `"6982"`, `"6983"` là lỗi nghiệp vụ từ trong thẻ).
+> **Nguyên tắc kiểm tra lỗi 2 tầng:**
+> 1. **HTTP (`success: false`):** Lỗi mạng, xác thực (`401`/`403`), rate limit (`429`), session hết hạn (`404`), session bận (`409`), timeout (`503`), APDU sai HEX (`422`).
+> 2. **Java Card (`success: true`, HTTP `200`):** Bắt buộc kiểm tra `data.statusWord` (`"9000"` = thành công; mọi mã khác như `"63C2"`, `"6982"`, `"6983"`, `"9A08"` là lỗi nghiệp vụ từ trong thẻ).
 
 ---
 
-## 2. Luồng tích hợp chuẩn cho Backend (Integration Playbooks)
+## 2. Đặc tả REST API Reference
 
-### 2.1. Luồng A — Phát hành thẻ mới / Thêm sinh viên (1 Phiên tạo thẻ)
-BE thực hiện tuần tự **9 bước** dưới đây *(không cần gọi `GET_PROFILE`, `READ_PHOTO`, `CLEAR_PHOTO`, `SIGN_TRANSACTION` hay `RESET_CARD`)*:
+### 2.1. Health, Info & Metrics
+- `GET /actuator/health` *(No Auth)* → `{"status":"UP"}`
+- `GET /actuator/info` *(No Auth)* → thông tin ứng dụng
+- `GET /actuator/metrics/{metricName}` *(Scope: `system:read`)*
+  - Các metric tùy chỉnh: `simulator.active_sessions`, `simulator.total_sessions_created`, `simulator.session_expired_total`, `simulator.session_creation_failures`, `simulator.apdu_requests_total`, `simulator.apdu_execution_duration`, `simulator.apdu_errors_total`, `simulator.errors_total`.
 
-1. **Tạo Session trắng:** `POST /api/v1/simulators` với `{ cardId: "<uuid>", profile: "STUDENT_CARD_V1" }` → nhận `sessionId` (`status: READY`).
-2. **Cài Applet:** `POST /api/v1/simulators/{sessionId}/applet/install` với `{ appletAid: "<AID 5–16B ISO 7816-5>" }` → `status: APPLET_INSTALLED`.
-3. **Select Applet:** `POST .../apdu` với `00A40400 + Lc(1B) + <appletAid>` → `9000` (`status: ACTIVE`).
-4. **Khởi tạo thẻ (`INITIALIZE_CARD`):** `POST .../apdu` với `80100000 + Lc + 01 + cardId(16B) + stuIdLen(1B) + stuId + pinLen(1B) + PIN(4–8B)` → `9000` (lưu `.enc`).
-5. **Sinh cặp khóa (`GENERATE_KEY_PAIR`):** `POST .../apdu` với `80300000` → `9000` (lưu `.enc`).
-6. **Lấy Public Key (`GET_PUBLIC_KEY`):** `POST .../apdu` với `8031000043` → `9000`, tách 65 bytes từ offset `2` (`04||X||Y`) để lưu vào DB của BE.
-7. **Xác thực PIN (`VERIFY_PIN`):** `POST .../apdu` với `80200000 + Lc + pinLen(1B) + PIN` → `9000` (mở quyền ghi dữ liệu cá nhân trong phiên).
-8. **Ghi Hồ sơ TLV (`SET_PROFILE`):** Đóng gói TLV (tối đa `1024B`), chia chunk `≤ 200B`: các gói đầu dùng `CLA=90`, gói cuối dùng `CLA=80`, `INS=40`, `P1P2=0000` → `9000` (gói cuối tự lưu `.enc`).
-9. **Ghi Ảnh JPEG (`WRITE_PHOTO` — tùy chọn):** Ảnh JPEG nén `≤ 15360B` (`15 KB`), chia chunk `≤ 250B`: các gói đầu dùng `CLA=90`, gói cuối dùng `CLA=80`, `INS=42`, `P1P2=<offset 16-bit>` → `9000` (gói cuối tự lưu `.enc`).
-10. *(Tùy chọn)* **Đóng Session:** `DELETE /api/v1/simulators/{sessionId}` (dữ liệu thẻ đã được lưu bền vững trong `<cardId>.enc`).
-
-### 2.2. Luồng B — Mở lại thẻ đã phát hành (Restore Session)
-1. Gọi `POST /api/v1/simulators` với `cardId` đã cấp → Simulator tự khôi phục từ `.enc` về `status: APPLET_INSTALLED`.
-2. Gọi `SELECT` (`00A40400 + Lc + <appletAid>`) → `9000`.
-3. **Đọc thông tin thẻ không cần PIN:** Gọi trực tiếp `GET_CARD_INFO` (`8011`), `GET_PROFILE` (`8041`), `GET_PHOTO_INFO` (`8044`), `READ_PHOTO` (`8043`).
-4. **Thao tác cần bảo mật:** Gọi `VERIFY_PIN` (`80200000...`) → `9000`, sau đó thực hiện `SET_PROFILE` / `WRITE_PHOTO` / `CLEAR_PHOTO` / `SIGN_TRANSACTION` / `CHANGE_PIN`.
-
-### 2.3. Luồng C — Ký giao dịch & Verify chữ ký (`SIGN_TRANSACTION`)
-1. BE tạo `rawPayload` đúng **116 bytes**, gửi lệnh `8050000074 + <116B hex>`.
-2. Thẻ trả về **69 bytes**: `counter(4B)` + `0x40(1B)` + `R(32B) || S(32B)`.
-3. BE ghép **120 bytes** = `rawPayload(116B) + counter(4B)` và verify bằng Public Key (SPKI/PEM) đã lưu ở Bước 6 Luồng A với tùy chọn `dsaEncoding: 'ieee-p1363'`.
-
-### 2.4. Luồng D — Người dùng xem thông tin chi tiết từ Database (Xác thực bằng PIN)
-Áp dụng khi người dùng muốn xem các dữ liệu nhạy cảm / mở rộng lưu trên **Database của BE** (ví dụ: số dư tài khoản, lịch sử giao dịch, thông tin cá nhân chi tiết không lưu trên thẻ):
-1. Đảm bảo có session đang mở và đã `SELECT` Applet (tạo mới từ `cardId` nếu chưa có).
-2. BE nhận PIN từ người dùng, gửi `VERIFY_PIN` (`80200000 + Lc + pinLen(1B) + PIN`) qua `POST .../apdu`.
-3. Kiểm tra `data.statusWord`:
-   - **`9000`:** Xác thực chủ thẻ thành công → BE truy vấn Database theo `cardId` / `studentId` và trả thông tin chi tiết cho người dùng.
-   - **`63Cx` / `6983`:** Từ chối truy cập, thông báo sai PIN (còn `x` lần) hoặc thẻ đã bị khóa PIN.
-
----
-
-## 3. Đặc tả REST API Reference
-
-### 3.1. Health Check
-- `GET /actuator/health` *(No Auth)*
-- **Response `200 OK`:** `{"status":"UP"}`
-
-### 3.2. Liệt kê Session & Thẻ đã lưu
-- `GET /api/v1/simulators`
+### 2.2. Liệt kê Session & Thẻ đã lưu
+- `GET /api/v1/simulators` *(Scope: `system:read`)*
 - **Response `200 OK`:**
 ```json
 {
@@ -99,9 +83,9 @@ BE thực hiện tuần tự **9 bước** dưới đây *(không cần gọi `G
         "cardId": "7ccf6e11-0a41-42b9-9a23-123456789abc",
         "status": "ACTIVE",
         "applet": { "installed": true, "selected": true, "aid": "F05353430101" },
-        "createdAt": "2026-12-03T10:00:00Z",
-        "lastActivityAt": "2026-12-03T10:01:00Z",
-        "expiresAt": "2026-12-03T10:30:00Z"
+        "createdAt": "2026-12-05T10:00:00Z",
+        "lastActivityAt": "2026-12-05T10:00:30Z",
+        "expiresAt": "2026-12-05T10:30:00Z"
       }
     ],
     "savedCardIds": ["7ccf6e11-0a41-42b9-9a23-123456789abc"]
@@ -109,48 +93,20 @@ BE thực hiện tuần tự **9 bước** dưới đây *(không cần gọi `G
 }
 ```
 
-### 3.3. Tạo Session
-- `POST /api/v1/simulators`
-- **Body:**
-  - `profile` (`string`, **required**, non-blank): Tên cấu hình thẻ (vd: `"STUDENT_CARD_V1"`).
-  - `cardId` (`string`, optional): ID định danh thẻ để lưu/khôi phục `.enc` (chỉ chứa `[A-Za-z0-9._-]`).
-  - `metadata` (`object`, optional).
-- **Response `201 Created`:**
-```json
-{
-  "success": true,
-  "data": {
-    "sessionId": "sim_e8aebc945c10",
-    "cardId": "7ccf6e11-0a41-42b9-9a23-123456789abc",
-    "status": "READY",
-    "createdAt": "2026-12-03T10:00:00Z",
-    "expiresAt": "2026-12-03T10:30:00Z"
-  }
-}
-```
+### 2.3. Tạo / Khôi phục Session
+- `POST /api/v1/simulators` *(Scope: `card:use`)*
+- **Body:** `{ "cardId": "<optional, [A-Za-z0-9._-]>", "profile": "STUDENT_CARD_V1", "metadata": {} }`
+- **Response `201 Created`:** Nếu `cardId` chưa có `.enc` → `status: "READY"`. Nếu `cardId` đã có `.enc` → Simulator tự giải mã khôi phục về `status: "APPLET_INSTALLED"`.
 
-### 3.4. Cài đặt Applet
-- `POST /api/v1/simulators/{sessionId}/applet/install` *(Session phải ở trạng thái `READY`)*
-- **Body:**
-  - `appletAid` (`string`, **required**): HEX chuẩn ISO 7816-4/7816-5, chẵn `10–32` ký tự (`5–16` bytes), ký tự đầu thuộc `A|D|E|F`, khác all-zero.
-  - `packageAid` (`string`, optional): HEX chuẩn AID nếu truyền.
-  - `installParameters` (`string`, optional): HEX string.
-- **Response `200 OK`:**
-```json
-{
-  "success": true,
-  "data": {
-    "sessionId": "sim_e8aebc945c10",
-    "status": "APPLET_INSTALLED",
-    "appletAid": "F05353430101",
-    "installedAt": "2026-12-03T10:00:05Z"
-  }
-}
-```
+### 2.4. Cài đặt Applet
+- `POST /api/v1/simulators/{sessionId}/applet/install` *(Scope: `card:provision`, session phải `READY`)*
+- **Body:** `{ "appletAid": "F05353430101", "packageAid": "...", "installParameters": "..." }`
+  - `appletAid`: HEX chẵn `10–32` ký tự (`5–16` bytes), ký tự đầu `A|D|E|F`, khác all-zero.
+- **Response `200 OK`:** `status: "APPLET_INSTALLED"`.
 
-### 3.5. Truyền lệnh APDU
-- `POST /api/v1/simulators/{sessionId}/apdu` *(Session ở trạng thái `APPLET_INSTALLED`, `ACTIVE`, hoặc `IDLE`)*
-- **Body:** `{"command": "<HEX string, even length, >= 8 chars>"}`
+### 2.5. Truyền lệnh APDU
+- `POST /api/v1/simulators/{sessionId}/apdu` *(Scope phụ thuộc `INS`: `card:use` / `card:provision` / `card:admin`)*
+- **Body:** `{ "command": "<HEX string>" }`
 - **Response `200 OK`:**
 ```json
 {
@@ -168,154 +124,126 @@ BE thực hiện tuần tự **9 bước** dưới đây *(không cần gọi `G
 }
 ```
 
-### 3.6. Trạng thái Session
-- `GET /api/v1/simulators/{sessionId}/status`
-- **Response `200 OK`:** Trả về object `SessionStatusResponse` (như item trong `sessions[]` ở mục 3.2).
+### 2.6. Xem trạng thái Session
+- `GET /api/v1/simulators/{sessionId}/status` *(Scope: `card:use`)*
 
-### 3.7. Inspect chi tiết dữ liệu trong thẻ
-- `GET /api/v1/simulators/{sessionId}/card` *(đọc từ Applet đang chạy trong session)*
-- `GET /api/v1/simulators/cards/{cardId}` *(giải mã trực tiếp từ file `<cardId>.enc` trên đĩa)*
-- **Response `200 OK`:**
-```json
-{
-  "success": true,
-  "data": {
-    "cardId": "7ccf6e11-0a41-42b9-9a23-123456789abc",
-    "appletAid": "F05353430101",
-    "cardState": "INITIALIZED",
-    "cardIdHex": "0102030405060708090A0B0C0D0E0F10",
-    "studentId": "SV001",
-    "pinInitialized": true,
-    "pinTriesRemaining": 3,
-    "keyGenerated": true,
-    "publicKeyHex": "04...",
-    "transactionCounter": 1,
-    "profileBytes": 14,
-    "profile": {
-      "studentCode": "SV001",
-      "fullName": "Nguyen Van A"
-    },
-    "photoBytes": 8192,
-    "photoBase64": "/9j/4AAQSkZJRg..."
-  }
-}
-```
-> *`pinBytes` và `privateKeyS` không bao giờ được xuất ra qua endpoint này.*
+### 2.7. Inspect chi tiết dữ liệu thẻ (Admin/Debug)
+- `GET /api/v1/simulators/{sessionId}/card` *(Scope: `system:read`)*
+- `GET /api/v1/simulators/cards/{cardId}` *(Scope: `system:read`)*
+- Trả về `cardId`, `appletAid`, `cardState`, `cardIdHex`, `studentId`, `pinInitialized`, `pinTriesRemaining`, `keyGenerated`, `publicKeyHex`, `transactionCounter`, `profileBytes`, `profile`, `photoBytes`, `photoBase64`.
+- *Tuyệt đối không xuất `pinBytes` hay `privateKeyS`.*
 
-### 3.8. Reset Session
+### 2.8. Reset Session
 - `POST /api/v1/simulators/{sessionId}/reset`
-- **Body:** `{"mode": "RESET_CARD"}` hoặc `{"mode": "RECREATE"}`
-  - `RESET_CARD`: Reset thẻ ảo (xóa PIN validated, bỏ select Applet; giữ nguyên dữ liệu đã ghi).
-  - `RECREATE`: Hủy runtime cũ, **xóa file `.enc`** và tạo lại thẻ trắng (`READY`).
-- **Response `200 OK`:**
-```json
-{
-  "success": true,
-  "data": {
-    "sessionId": "sim_e8aebc945c10",
-    "status": "APPLET_INSTALLED",
-    "resetMode": "RESET_CARD",
-    "resetAt": "2026-12-03T10:05:00Z"
-  }
-}
-```
+- **Body:**
+  - `{ "mode": "RESET_CARD" }` *(Scope: `card:use`)*: Reset runtime thẻ (xóa PIN validated, bỏ select Applet; **giữ nguyên** dữ liệu đã lưu).
+  - `{ "mode": "RECREATE" }` *(Scope: `card:admin`)*: Hủy runtime cũ, **xóa file `.enc` trên đĩa** và tạo lại thẻ trắng (`READY`).
 
-### 3.9. Hủy Session (Idempotent)
-- `DELETE /api/v1/simulators/{sessionId}`
-- **Response `200 OK`:**
-```json
-{
-  "success": true,
-  "data": {
-    "sessionId": "sim_e8aebc945c10",
-    "status": "TERMINATED",
-    "terminatedAt": "2026-12-03T10:10:00Z"
-  }
-}
-```
+### 2.9. Hủy Session (Idempotent)
+- `DELETE /api/v1/simulators/{sessionId}` *(Scope: `card:use`)* → `status: "TERMINATED"` (dữ liệu `.enc` trên đĩa vẫn được giữ nguyên).
 
 ---
 
-## 4. Bảng mã lỗi HTTP & Java Card Status Words
+## 3. Bảng mã lỗi HTTP & Java Card Status Words
 
-### 4.1. HTTP Error Codes (Tầng Simulator)
+### 3.1. HTTP Error Codes
 | HTTP | `error.code` | Nguyên nhân & Cách BE xử lý |
 | :---: | :--- | :--- |
-| `400` | `INVALID_REQUEST` | JSON sai, thiếu field bắt buộc, `appletAid` sai chuẩn ISO 7816-5, hoặc `cardId` chứa ký tự không hợp lệ. |
-| `401` | `UNAUTHORIZED` | Thiếu hoặc sai `Authorization: Bearer ...`. |
-| `403` | `FORBIDDEN` | Không đủ quyền truy cập. |
-| `404` | `SESSION_NOT_FOUND` | `sessionId` không tồn tại / đã hết hạn TTL/Idle, hoặc `cardId` chưa có snapshot `.enc`. |
-| `409` | `SESSION_BUSY` | Session đang xử lý APDU khác. BE cần hàng đợi (queue/mutex) theo `sessionId`. |
-| `409` | `INVALID_SESSION_STATE` | Gọi sai thứ tự vòng đời (vd: gửi APDU khi chưa `install`, hoặc `install` lại khi đã cài). |
+| `400` | `INVALID_REQUEST` | JSON sai, thiếu field, `appletAid` sai chuẩn ISO 7816-5, hoặc `cardId` không hợp lệ. |
+| `401` | `UNAUTHORIZED` | Thiếu/sai `Authorization: Bearer` hoặc `X-Internal-Token` thiếu/sai chữ ký/hết hạn `exp`. |
+| `403` | `FORBIDDEN` | JWT không có đủ `scope` yêu cầu cho endpoint hoặc mã lệnh `INS`. |
+| `404` | `SESSION_NOT_FOUND` | Session hết hạn (1p idle / 30p TTL / restart) hoặc `cardId` chưa có `.enc`. |
+| `409` | `SESSION_BUSY` | Session đang xử lý APDU khác → BE phải dùng queue/mutex theo `sessionId`. |
+| `409` | `INVALID_SESSION_STATE` | Gọi sai thứ tự vòng đời (vd: gửi APDU khi chưa `install`). |
 | `413` | `APDU_TOO_LARGE` | Command vượt `65535` bytes. |
 | `422` | `INVALID_APDU` | HEX không hợp lệ, độ dài lẻ, hoặc `< 4` bytes. |
-| `429` | `SESSION_LIMIT_EXCEEDED` | Vượt `100` session đồng thời; cần đóng các session không dùng bằng `DELETE`. |
-| `500` | `SIMULATOR_INTERNAL_ERROR` | Lỗi nội bộ `jCardSim` hoặc lỗi giải mã/ghi snapshot. |
-| `503` | `SIMULATOR_UNAVAILABLE` | Dịch vụ simulator tạm thời không sẵn sàng. |
+| `429` | `SESSION_LIMIT_EXCEEDED` | Vượt `100` session đồng thời → đóng session không dùng bằng `DELETE`. |
+| `429` | `RATE_LIMIT_EXCEEDED` | Vượt giới hạn request/giây (`SIMULATOR_RATE_LIMIT_PER_SECOND`). |
+| `500` | `SIMULATOR_INTERNAL_ERROR` | Lỗi nội bộ `jCardSim` hoặc lỗi mã hóa/giải mã snapshot. |
+| `503` | `SIMULATOR_UNAVAILABLE` | Thực thi APDU quá timeout (`5000ms`) hoặc runtime chưa sẵn sàng. |
 
-### 4.2. Status Words (`statusWord` trong tầng Applet)
-| `statusWord` | Hằng số | Ý nghĩa & Hành động đề xuất cho BE |
+### 3.2. Java Card Status Words (`data.statusWord`)
+| `SW` | Hằng số | Ý nghĩa & Hành động cho BE |
 | :---: | :--- | :--- |
-| `9000` | `SW_SUCCESS` | Thực thi thành công. |
+| `9000` | `SW_SUCCESS` | Thành công. |
 | `63Cx` | — | Sai PIN, còn `x` lần thử (`63C2` = còn 2, `63C1` = còn 1). |
-| `6982` | `SW_SECURITY_STATUS_NOT_SATISFIED` | Chưa xác thực PIN (`VERIFY_PIN`). Yêu cầu người dùng nhập PIN. |
-| `6983` | `SW_AUTH_BLOCKED` | PIN đã bị khóa (hết 3 lần thử sai). |
-| `6A80` | `SW_WRONG_DATA` | Sai định dạng TLV, sai offset đọc, hoặc dữ liệu đầu vào không hợp lệ. |
-| `6700` | `SW_WRONG_LENGTH` | Sai độ dài payload (vd: vượt `1024B` profile, vượt `15360B` ảnh, sai `116B` sign). |
-| `6D00` | `SW_INS_NOT_SUPPORTED` | `INS` không được Applet hỗ trợ. |
-| `6E00` | `SW_CLA_NOT_SUPPORTED` | `CLA` không hợp lệ (chỉ hỗ trợ `80`, và `90` cho chunk giữa của `SET_PROFILE`/`WRITE_PHOTO`). |
-| `9A01` | `SW_CARD_NOT_INITIALIZED` | Thẻ chưa gọi `INITIALIZE_CARD`. |
-| `9A02` | `SW_CARD_BLOCKED` | Thẻ đang ở trạng thái `BLOCKED`. |
+| `6700` | `SW_WRONG_LENGTH` | Sai độ dài dữ liệu (vượt `1024B` profile, vượt `15360B` ảnh...). |
+| `6982` | `SW_SECURITY_STATUS_NOT_SATISFIED` | Chưa `VERIFY_PIN` trong phiên hiện tại. |
+| `6983` | `SW_AUTH_BLOCKED` | PIN đã bị khóa (sai 3 lần). |
+| `6985` | `SW_CONDITIONS_NOT_SATISFIED` | Điều kiện/trạng thái không hợp lệ (hoặc sai MAC giải mã profile AES). |
+| `6A80` | `SW_WRONG_DATA` | Sai định dạng TLV, sai `P1/P2`, sai offset. |
+| `6D00` | `SW_INS_NOT_SUPPORTED` | `INS` không hỗ trợ. |
+| `6E00` | `SW_CLA_NOT_SUPPORTED` | `CLA` không hợp lệ (chỉ `80`, và `90` cho chaining `SET_PROFILE`/`WRITE_PHOTO`). |
+| `9A01` | `SW_CARD_NOT_INITIALIZED` | Thẻ chưa `INITIALIZE_CARD`. |
+| `9A02` | `SW_CARD_BLOCKED` | Thẻ đang `BLOCKED`. |
 | `9A03` | `SW_CARD_TERMINATED` | Thẻ đã `TERMINATED`. |
-| `9A04` | `SW_KEY_PAIR_NOT_INIT` | Chưa gọi `GENERATE_KEY_PAIR`. |
-| `9A05` | `SW_KEY_PAIR_ALREADY_INIT` | Cặp khóa đã được sinh trước đó. |
-| `9A06` | `SW_INVALID_PIN_FORMAT` | PIN phải dài từ `4` đến `8` bytes. |
-| `9A07` | `SW_INVALID_TRANSACTION_PAYLOAD` | Payload ký giao dịch khác `116` bytes hoặc sai `cardId`/`proto`. |
-| `9A08` | `SW_COUNTER_OVERFLOW` | Tràn bộ đếm giao dịch 32-bit. |
-| `9A09` | `SW_PROFILE_NOT_INIT` | Thẻ chưa có dữ liệu hồ sơ TLV. |
-| `9A0B` | `SW_CARD_ALREADY_INIT` | Thẻ đã được `INITIALIZE_CARD` trước đó. |
+| `9A04` | `SW_KEY_PAIR_NOT_INIT` | Chưa `GENERATE_KEY_PAIR`. |
+| `9A05` | `SW_KEY_PAIR_ALREADY_INIT` | Cặp khóa đã tồn tại. |
+| `9A06` | `SW_INVALID_PIN_FORMAT` | PIN phải dài `4–8` bytes. |
+| `9A07` | `SW_INVALID_TRANSACTION_PAYLOAD` | Payload ký khác `116` bytes. |
+| `9A08` | `SW_COUNTER_OVERFLOW` | Tràn bộ đếm giao dịch 32-bit (`0xFFFFFFFF`), cần cấp thẻ mới. |
+| `9A09` | `SW_PROFILE_NOT_INIT` | Thẻ chưa có hồ sơ TLV. |
+| `9A0A` | `SW_UNSUPPORTED_CRYPTO` | Runtime không hỗ trợ thuật toán mật mã yêu cầu. |
+| `9A0B` | `SW_CARD_ALREADY_INIT` | Thẻ đã `INITIALIZE_CARD` trước đó. |
 | `9A0C` | `SW_PHOTO_NOT_INIT` | Thẻ chưa có dữ liệu ảnh. |
 
 ---
 
-## 5. Đặc tả nhị phân APDU (`StudentCardApplet`)
+## 4. Đặc tả 21 lệnh APDU (`StudentCardApplet`)
 
-### 5.1. Bảng tra cứu 17 lệnh APDU
-| Nhóm | Tên lệnh | CLA INS P1 P2 | `Data` gửi vào | `Data` trả về (+ `9000`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Lifecycle** | `SELECT` | `00 A4 04 00` | `<appletAid>` (`5–16B`) | *(Rỗng)* |
-| **Card** | `INITIALIZE_CARD` | `80 10 00 00` | `01(1B) + cardId(16B) + stuIdLen(1B) + stuId(≤32B) + pinLen(1B) + pin(4–8B)` | *(Rỗng)* |
-| **Card** | `GET_CARD_INFO` | `80 11 00 00` | *(Rỗng, Le=`00`)* | `01(1B) + state(1B) + cardId(16B) + stuIdLen(1B) + stuId + 01(1B)` |
-| **Card** | `GET_CARD_STATUS` | `80 12 00 00` | *(Rỗng, Le=`06`)* | `state(1B) + pinBlocked(1B) + attempts(1B) + validated(1B) + keyInit(1B) + 00(1B)` |
-| **PIN** | `VERIFY_PIN` | `80 20 00 00` | `pinLen(1B) + pin(4–8B)` | *(Rỗng)* |
-| **PIN** | `CHANGE_PIN` | `80 21 00 00` | `oldLen(1B) + oldPin + newLen(1B) + newPin` | *(Rỗng)* |
-| **PIN** | `GET_PIN_STATUS` | `80 22 00 00` | *(Rỗng, Le=`04`)* | `pinInit(1B) + validated(1B) + attempts(1B) + blocked(1B)` |
-| **Crypto** | `GENERATE_KEY_PAIR` | `80 30 00 00` | *(Rỗng)* | *(Rỗng)* |
-| **Crypto** | `GET_PUBLIC_KEY` | `80 31 00 00` | *(Rỗng, Le=`43`)* | `01(1B) + 41(1B) + 04\|\|X(32B)\|\|Y(32B)` (`67B`) |
-| **Crypto** | `GET_COUNTER` | `80 32 00 00` | *(Rỗng, Le=`04`)* | `counter(4B unsigned big-endian)` |
-| **Profile** | `SET_PROFILE` *(cần PIN)* | `90/80 40 00 00` | `01(1B) + [tag(1B) + len(1B) + UTF-8]*` (`≤ 1024B`, chunk `≤ 200B`) | *(Rỗng)* |
-| **Profile** | `GET_PROFILE` *(không cần PIN)* | `80 41 P1 P2` | *(Rỗng, `P1 P2` = offset 16-bit, Le=`C8`/`00`)* | Tối đa `200B`/lần |
-| **Photo** | `WRITE_PHOTO` *(cần PIN)* | `90/80 42 P1 P2` | Chunk JPEG tại offset `P1 P2` (`≤ 15360B`, chunk `≤ 250B`, `P1P2=0000` reset ảnh cũ) | *(Rỗng)* |
-| **Photo** | `READ_PHOTO` *(không cần PIN)* | `80 43 P1 P2` | *(Rỗng, `P1 P2` = offset 16-bit, Le=`FA`/`00`)* | Tối đa `250B`/lần |
-| **Photo** | `GET_PHOTO_INFO` *(không cần PIN)* | `80 44 00 00` | *(Rỗng, Le=`02`)* | `photoLength(2B unsigned big-endian)` |
-| **Photo** | `CLEAR_PHOTO` *(cần PIN)* | `80 45 00 00` | *(Rỗng)* | *(Rỗng)* |
-| **Sign** | `SIGN_TRANSACTION` | `80 50 00 00` | `proto(1B)+payId(16B)+cardId(16B)+amount(8B)+currency(3B)+merchantHash(32B)+challenge(32B)+expiresAt(8B)` (`116B`) | `counter(4B) + 40(1B) + R(32B)\|\|S(32B)` (`69B`) |
+| Nhóm | Tên lệnh | CLA INS P1 P2 | Scope | Cần PIN | `Data` gửi vào | `Data` trả về (+ `9000`) |
+| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
+| **Select** | `SELECT` | `00 A4 04 00` | `card:use` | Không | `<appletAid>` (`5–16B`) | *(Rỗng)* |
+| **Card** | `INITIALIZE_CARD` | `80 10 00 00` | `card:provision` | Không | `01(1B)+cardId(16B)+stuLen(1B)+stuId(≤32B)+pinLen(1B)+pin(4–8B)` | *(Rỗng)* |
+| **Card** | `GET_CARD_INFO` | `80 11 00 00` | `card:use` | Không | *(Le=`00`)* | `01(1B)+state(1B)+cardId(16B)+stuLen(1B)+stuId+01(1B)` |
+| **Card** | `GET_CARD_STATUS` | `80 12 00 00` | `card:use` | Không | *(Le=`06`)* | `state(1B)+pinBlocked(1B)+attempts(1B)+validated(1B)+keyInit(1B)+profileInit(1B)` |
+| **Card** | `GET_CARD_CAPABILITIES` | `80 51 00 00` | `card:use` | Không | *(Le=`09`)* | `proto(1B)+ver(2B)+caps(2B: bit0=ECDSA, bit1=AES, bit2=SHA256, bit4=Counter)+maxCmd(2B)+maxResp(2B)` |
+| **PIN** | `VERIFY_PIN` | `80 20 00 00` | `card:use` | — | `pinLen(1B)+pin(4–8B)` | *(Rỗng)* |
+| **PIN** | `CHANGE_PIN` | `80 21 00 00` | `card:use` | PIN cũ | `oldLen(1B)+oldPin+newLen(1B)+newPin` | *(Rỗng)* |
+| **PIN** | `GET_PIN_STATUS` | `80 22 00 00` | `card:use` | Không | *(Le=`04`)* | `pinInit(1B)+validated(1B)+attempts(1B)+blocked(1B)` |
+| **Crypto** | `GENERATE_KEY_PAIR` | `80 30 00 00` | `card:provision` | Không | *(Rỗng)* | *(Rỗng)* |
+| **Crypto** | `GET_PUBLIC_KEY` | `80 31 00 00` | `card:use` | Không | *(Le=`43`)* | `01(1B)+41(1B)+04\|\|X(32B)\|\|Y(32B)` (`67B`) |
+| **Crypto** | `GET_COUNTER` | `80 32 00 00` | `card:use` | Không | *(Le=`04`)* | `counter(4B unsigned big-endian)` |
+| **Profile** | `SET_PROFILE` | `90/80 40 00 00` | `card:use` | **Có** | `01(1B)+[tag(1B)+len(1B)+UTF8]*` (`≤1024B`, chunk `≤200B`; thẻ tự mã hóa AES) | *(Rỗng)* |
+| **Profile** | `GET_PROFILE` | `80 41 P1 P2` | `card:use` | Không | *(`P1P2`=offset, Le=`C8`/`00`; thẻ tự giải mã AES)* | Tối đa `200B`/lần |
+| **Photo** | `WRITE_PHOTO` | `90/80 42 P1 P2` | `card:use` | **Có** | Chunk JPEG tại offset `P1P2` (`≤15360B`, chunk `≤250B`, `0000` reset ảnh cũ) | *(Rỗng)* |
+| **Photo** | `READ_PHOTO` | `80 43 P1 P2` | `card:use` | Không | *(`P1P2`=offset, Le=`FA`/`00`)* | Tối đa `250B`/lần |
+| **Photo** | `GET_PHOTO_INFO` | `80 44 00 00` | `card:use` | Không | *(Le=`02`)* | `photoLength(2B unsigned big-endian)` |
+| **Photo** | `CLEAR_PHOTO` | `80 45 00 00` | `card:use` | **Có** | *(Rỗng)* | *(Rỗng)* |
+| **Sign** | `SIGN_TRANSACTION` | `80 50 00 00` | `card:use` | **Có** | `proto(1B)+payId(16B)+cardId(16B)+amount(8B)+currency(3B)+merchantHash(32B)+challenge(32B)+expiresAt(8B)` (`116B`) | `counter(4B)+40(1B)+R(32B)\|\|S(32B)` (`69B`) |
+| **Admin** | `BLOCK_CARD` | `80 60 00 00` | `card:admin` | Không | *(Rỗng)* | *(Rỗng)* |
+| **Admin** | `UNBLOCK_CARD` | `80 61 P1 00` | `card:admin` | Không | `P1=00` mở `BLOCKED`; `P1=01` mở lại cả `TERMINATED` | *(Rỗng)* |
+| **Admin** | `TERMINATE_CARD` | `80 62 00 00` | `card:admin` | Không | *(Rỗng)* | *(Rỗng)* |
 
-### 5.2. Quy ước TLV Profile (`Version = 0x01`)
-Cấu trúc: `[0x01] + [Tag (1B) | Length (1B, max 255) | Value (UTF-8)]*` (tổng ≤ `1024` bytes).
-
-| Tag | Tên trường | Tag | Tên trường |
-| :---: | :--- | :---: | :--- |
-| `0x01` | `studentCode` | `0x05` | `major` |
-| `0x02` | `fullName` | `0x06` | `className` |
-| `0x03` | `email` | `0x07` | `academicYear` |
-| `0x04` | `faculty` | | |
+### Quy ước TLV Profile (`Version = 0x01`)
+`[0x01] + [Tag(1B) | Length(1B, max 255) | Value(UTF-8)]*` (tổng ≤ `1024B`):
+- `0x01` `studentCode` | `0x02` `fullName` | `0x03` `email` | `0x04` `faculty` | `0x05` `major` | `0x06` `className` | `0x07` `academicYear`
 
 ---
 
-## 6. Reference Snippets cho NestJS / Node.js
+## 5. Reference Snippets cho Backend (Node.js / TypeScript)
 
-### 6.1. Verify chữ ký `SIGN_TRANSACTION`
+### 5.1. Ký Internal Scoped JWT (`X-Internal-Token`)
+```ts
+import { createHmac } from 'node:crypto';
+
+export function signInternalJwt(
+  secret: string,
+  sub: string,
+  scopes: string[],
+  role?: 'ADMIN' | 'STUDENT' | 'OPERATOR',
+  ttlSeconds = 120,
+): string {
+  const b64url = (obj: object) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url({ alg: 'HS256', typ: 'JWT' });
+  const payload = b64url({ sub, role, scopes, iat: now, exp: now + ttlSeconds });
+  const sig = createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+```
+
+### 5.2. Verify chữ ký `SIGN_TRANSACTION` (120 bytes, ECDSA P-256)
 ```ts
 import * as crypto from 'node:crypto';
 
@@ -328,7 +256,6 @@ export function verifyTransactionSignature(
   const sigLen = signResponse69B[4]; // 0x40 = 64
   const signature64B = signResponse69B.subarray(5, 5 + sigLen);
 
-  // Ghép SPKI DER header cho P-256 uncompressed key (26 bytes prefix + 65 bytes key)
   const spkiPrefix = Buffer.from('3059301306072a8648ce3d020106082a8648ce3d030107034200', 'hex');
   const publicKey = crypto.createPublicKey({
     key: Buffer.concat([spkiPrefix, uncompressedPubKey65B]),
@@ -341,7 +268,7 @@ export function verifyTransactionSignature(
 }
 ```
 
-### 6.2. Build chuỗi APDU Chunking cho `WRITE_PHOTO`
+### 5.3. Build chuỗi APDU Chunking (`WRITE_PHOTO` / `SET_PROFILE`)
 ```ts
 export function buildWritePhotoApdus(jpegBuffer: Buffer): string[] {
   const CHUNK_SIZE = 250;
@@ -350,9 +277,7 @@ export function buildWritePhotoApdus(jpegBuffer: Buffer): string[] {
     const chunk = jpegBuffer.subarray(offset, offset + CHUNK_SIZE);
     const isLast = offset + chunk.length >= jpegBuffer.length;
     const cla = isLast ? 0x80 : 0x90;
-    const p1 = (offset >> 8) & 0xff;
-    const p2 = offset & 0xff;
-    const header = Buffer.from([cla, 0x42, p1, p2, chunk.length]);
+    const header = Buffer.from([cla, 0x42, (offset >> 8) & 0xff, offset & 0xff, chunk.length]);
     commands.push(Buffer.concat([header, chunk]).toString('hex').toUpperCase());
   }
   return commands;

@@ -4,6 +4,7 @@ import com.smartcard.applet.CardConstants;
 import com.smartcard.applet.CardSnapshot;
 import com.smartcard.applet.manager.CardStateManager;
 import com.smartcard.applet.manager.CounterManager;
+import com.smartcard.applet.manager.CryptoManager;
 import com.smartcard.applet.manager.KeyManager;
 import com.smartcard.applet.manager.PinManager;
 import com.smartcard.applet.manager.SignatureManager;
@@ -19,6 +20,7 @@ public class AppletContext {
     private final KeyManager keyManager;
     private final CounterManager counterManager;
     private final SignatureManager signatureManager;
+    private final CryptoManager cryptoManager;
     private final StudentProfileManager profileManager;
 
     private final byte[] cardId;
@@ -31,7 +33,8 @@ public class AppletContext {
         this.keyManager = new KeyManager();
         this.counterManager = new CounterManager();
         this.signatureManager = new SignatureManager();
-        this.profileManager = new StudentProfileManager();
+        this.cryptoManager = new CryptoManager();
+        this.profileManager = new StudentProfileManager(cryptoManager);
 
         this.cardId = new byte[CardConstants.CARD_ID_LENGTH];
         this.studentId = new byte[CardConstants.STUDENT_ID_MAX_LENGTH];
@@ -56,6 +59,10 @@ public class AppletContext {
 
     public SignatureManager getSignatureManager() {
         return signatureManager;
+    }
+
+    public CryptoManager getCryptoManager() {
+        return cryptoManager;
     }
 
     public StudentProfileManager getProfileManager() {

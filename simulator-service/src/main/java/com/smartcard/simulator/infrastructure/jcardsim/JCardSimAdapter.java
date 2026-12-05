@@ -14,6 +14,12 @@ import org.springframework.stereotype.Component;
 import javax.smartcardio.CommandAPDU;
 import javax.smartcardio.ResponseAPDU;
 import java.util.HexFormat;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Component
 public class JCardSimAdapter {
@@ -21,6 +27,13 @@ public class JCardSimAdapter {
     private static final HexFormat HEX = HexFormat.of().withUpperCase();
     private static final int MIN_AID_BYTES = 5;
     private static final int MAX_AID_BYTES = 16;
+    private static final long DEFAULT_TIMEOUT_MS = 5000L;
+
+    private final ExecutorService apduExecutor = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "jcardsim-apdu-worker");
+        t.setDaemon(true);
+        return t;
+    });
 
     public CardSimulator createSimulator() {
         try {
@@ -101,6 +114,10 @@ public class JCardSimAdapter {
     }
 
     public ApduExecutionResult transmit(CardSimulator simulator, String commandHex) {
+        return transmit(simulator, commandHex, DEFAULT_TIMEOUT_MS);
+    }
+
+    public ApduExecutionResult transmit(CardSimulator simulator, String commandHex, long timeoutMs) {
         String normalizedCmd = normalizeHex(commandHex);
         byte[] cmdBytes = parseHex(normalizedCmd);
 
@@ -112,13 +129,25 @@ public class JCardSimAdapter {
                     "Malformed APDU command: " + e.getMessage());
         }
 
+        long effectiveTimeoutMs = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
         long startNs = System.nanoTime();
         ResponseAPDU responseAPDU;
+        Future<ResponseAPDU> future = apduExecutor.submit(() -> simulator.transmitCommand(commandAPDU));
         try {
-            responseAPDU = simulator.transmitCommand(commandAPDU);
-        } catch (Exception e) {
+            responseAPDU = future.get(effectiveTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            throw new SimulatorException(ErrorCode.SIMULATOR_UNAVAILABLE,
+                    "APDU execution timed out after " + effectiveTimeoutMs + " ms");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            future.cancel(true);
             throw new SimulatorException(ErrorCode.SIMULATOR_INTERNAL_ERROR,
-                    "APDU execution failed inside jCardSim runtime", e.getMessage());
+                    "APDU execution interrupted", e.getMessage());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            throw new SimulatorException(ErrorCode.SIMULATOR_INTERNAL_ERROR,
+                    "APDU execution failed inside jCardSim runtime", cause.getMessage());
         }
         long elapsedMs = Math.max(0, (System.nanoTime() - startNs) / 1_000_000L);
 

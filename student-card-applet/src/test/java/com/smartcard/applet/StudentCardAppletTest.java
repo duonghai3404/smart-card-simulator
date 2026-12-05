@@ -529,6 +529,7 @@ class StudentCardAppletTest {
         assertEquals(CardConstants.APPLET_VERSION_MINOR, cap[2]);
         short flags = (short) (((cap[3] & 0xFF) << 8) | (cap[4] & 0xFF));
         assertTrue((flags & CardConstants.CAP_ECDSA_P256) != 0);
+        assertTrue((flags & CardConstants.CAP_AES) != 0);
         assertTrue((flags & CardConstants.CAP_SHA256) != 0);
         assertTrue((flags & CardConstants.CAP_TRANSACTION_COUNTER) != 0);
         assertEquals(255, ((cap[5] & 0xFF) << 8) | (cap[6] & 0xFF));
@@ -586,6 +587,32 @@ class StudentCardAppletTest {
         } finally {
             AppletLifecycleHook.clear();
         }
+    }
+
+    @Test
+    void testOnCardAesEncryptionRoundTripAndTamperDetection() {
+        com.smartcard.applet.manager.CryptoManager crypto = new com.smartcard.applet.manager.CryptoManager();
+        assertTrue(crypto.isAesAvailable(), "AES-128-CBC + SHA-256 MAC must be available in jCardSim");
+
+        byte[] plain = "Nguyen Van A - SV20260001".getBytes(StandardCharsets.UTF_8);
+        byte[] cipher = new byte[plain.length + com.smartcard.applet.manager.CryptoManager.ENCRYPTION_OVERHEAD];
+        byte[] work = new byte[plain.length + 32];
+
+        short cipherLen = crypto.encrypt(plain, (short) 0, (short) plain.length, cipher, (short) 0, work);
+        assertTrue(cipherLen > plain.length);
+        // Ciphertext must not contain plaintext verbatim
+        assertFalse(new String(cipher, 0, cipherLen, StandardCharsets.ISO_8859_1).contains("Nguyen Van A"));
+
+        byte[] decrypted = new byte[plain.length + 32];
+        short plainLen = crypto.decrypt(cipher, (short) 0, cipherLen, decrypted, (short) 0);
+        assertEquals(plain.length, plainLen);
+        assertArrayEquals(plain, Arrays.copyOf(decrypted, plainLen));
+
+        // Flip 1 bit in ciphertext -> MAC check must reject with SW_CONDITIONS_NOT_SATISFIED (0x6985)
+        cipher[20] ^= 0x01;
+        javacard.framework.ISOException ex = assertThrows(javacard.framework.ISOException.class,
+                () -> crypto.decrypt(cipher, (short) 0, cipherLen, decrypted, (short) 0));
+        assertEquals(CardConstants.SW_CONDITIONS_NOT_SATISFIED, ex.getReason());
     }
 
     private static void writePhotoInChunks(CardSimulator sim, byte[] photo, int chunkSize) {

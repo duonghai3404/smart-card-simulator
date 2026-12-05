@@ -7,33 +7,45 @@ import javacard.framework.ISOException;
 import javacard.framework.Util;
 
 /**
- * Manages student TLV profile data and optional avatar photo storage on card.
+ * Manages student TLV profile data (stored encrypted with AES-128-CBC + SHA-256 MAC on-card)
+ * and optional avatar photo storage on card.
  */
 public class StudentProfileManager {
 
-    private final byte[] profileData;
-    private short profileLen;
+    private static final short WORK_BUFFER_LEN = (short) (CardConstants.PROFILE_MAX_LENGTH + CryptoManager.AES_BLOCK_SIZE);
+    private static final short CIPHER_BUFFER_LEN = (short) (CardConstants.PROFILE_MAX_LENGTH + CryptoManager.ENCRYPTION_OVERHEAD);
+
+    private final CryptoManager cryptoManager;
+
+    private final byte[] encryptedProfileData;
+    private short encryptedProfileLen;
     private final byte[] profileStaging;
     private short stagingProfileLen;
+    private final byte[] cryptoWorkBuffer;
 
     private final byte[] photoData;
     private short photoLen;
 
-    public StudentProfileManager() {
-        this.profileData = new byte[CardConstants.PROFILE_MAX_LENGTH];
-        this.profileLen = (short) 0;
+    public StudentProfileManager(CryptoManager cryptoManager) {
+        this.cryptoManager = cryptoManager;
+        this.encryptedProfileData = new byte[CIPHER_BUFFER_LEN];
+        this.encryptedProfileLen = (short) 0;
         this.profileStaging = new byte[CardConstants.PROFILE_MAX_LENGTH];
         this.stagingProfileLen = (short) 0;
+        this.cryptoWorkBuffer = new byte[WORK_BUFFER_LEN];
         this.photoData = new byte[CardConstants.PHOTO_MAX_LENGTH];
         this.photoLen = (short) 0;
     }
 
     public boolean isProfileInitialized() {
-        return profileLen > (short) 0;
+        return encryptedProfileLen > (short) 0;
     }
 
     public void resetStaging() {
-        stagingProfileLen = (short) 0;
+        if (stagingProfileLen > (short) 0) {
+            Util.arrayFillNonAtomic(profileStaging, (short) 0, stagingProfileLen, (byte) 0);
+            stagingProfileLen = (short) 0;
+        }
     }
 
     public boolean hasPendingStaging() {
@@ -43,7 +55,7 @@ public class StudentProfileManager {
     public void writeProfileChunk(byte[] buffer, short bytesRead, boolean isChained) {
         if (bytesRead <= (short) 0
                 || (short) (stagingProfileLen + bytesRead) > CardConstants.PROFILE_MAX_LENGTH) {
-            stagingProfileLen = (short) 0;
+            resetStaging();
             ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
         }
 
@@ -55,31 +67,43 @@ public class StudentProfileManager {
         }
 
         short totalLen = stagingProfileLen;
-        stagingProfileLen = (short) 0;
-
-        validateProfileTlv(profileStaging, (short) 0, totalLen);
-
-        Util.arrayCopy(profileStaging, (short) 0, profileData, (short) 0, totalLen);
-        profileLen = totalLen;
+        try {
+            validateProfileTlv(profileStaging, (short) 0, totalLen);
+            encryptedProfileLen = cryptoManager.encrypt(
+                    profileStaging, (short) 0, totalLen,
+                    encryptedProfileData, (short) 0,
+                    cryptoWorkBuffer);
+        } finally {
+            Util.arrayFillNonAtomic(profileStaging, (short) 0, totalLen, (byte) 0);
+            stagingProfileLen = (short) 0;
+        }
     }
 
     public short readProfileChunk(byte[] buffer, short offset) {
-        if (profileLen == (short) 0) {
+        if (encryptedProfileLen == (short) 0) {
             ISOException.throwIt(CardConstants.SW_PROFILE_NOT_INIT);
         }
-        if (offset < (short) 0 || offset > profileLen) {
-            ISOException.throwIt(CardConstants.SW_WRONG_DATA);
-        }
 
-        short remaining = (short) (profileLen - offset);
-        short chunkLen = remaining > CardConstants.PROFILE_CHUNK_SIZE
-                ? CardConstants.PROFILE_CHUNK_SIZE
-                : remaining;
+        short plainLen = cryptoManager.decrypt(
+                encryptedProfileData, (short) 0, encryptedProfileLen,
+                cryptoWorkBuffer, (short) 0);
+        try {
+            if (offset < (short) 0 || offset > plainLen) {
+                ISOException.throwIt(CardConstants.SW_WRONG_DATA);
+            }
 
-        if (chunkLen > (short) 0) {
-            Util.arrayCopy(profileData, offset, buffer, (short) 0, chunkLen);
+            short remaining = (short) (plainLen - offset);
+            short chunkLen = remaining > CardConstants.PROFILE_CHUNK_SIZE
+                    ? CardConstants.PROFILE_CHUNK_SIZE
+                    : remaining;
+
+            if (chunkLen > (short) 0) {
+                Util.arrayCopy(cryptoWorkBuffer, offset, buffer, (short) 0, chunkLen);
+            }
+            return chunkLen;
+        } finally {
+            Util.arrayFillNonAtomic(cryptoWorkBuffer, (short) 0, WORK_BUFFER_LEN, (byte) 0);
         }
-        return chunkLen;
     }
 
     public void writePhotoChunk(byte[] buffer, short offset, short bytesRead) {
@@ -128,11 +152,21 @@ public class StudentProfileManager {
     }
 
     public byte[] exportProfileBytes() {
-        byte[] copy = new byte[profileLen];
-        if (profileLen > 0) {
-            System.arraycopy(profileData, 0, copy, 0, profileLen);
+        if (encryptedProfileLen == (short) 0) {
+            return new byte[0];
         }
-        return copy;
+        short plainLen = cryptoManager.decrypt(
+                encryptedProfileData, (short) 0, encryptedProfileLen,
+                cryptoWorkBuffer, (short) 0);
+        try {
+            byte[] copy = new byte[plainLen];
+            if (plainLen > 0) {
+                System.arraycopy(cryptoWorkBuffer, 0, copy, 0, plainLen);
+            }
+            return copy;
+        } finally {
+            Util.arrayFillNonAtomic(cryptoWorkBuffer, (short) 0, WORK_BUFFER_LEN, (byte) 0);
+        }
     }
 
     public byte[] exportPhotoBytes() {
@@ -146,9 +180,13 @@ public class StudentProfileManager {
     public void restoreProfileAndPhoto(byte[] restoredProfile, byte[] restoredPhoto) {
         int profLen = restoredProfile == null ? 0 : Math.min(restoredProfile.length, CardConstants.PROFILE_MAX_LENGTH);
         if (profLen > 0) {
-            System.arraycopy(restoredProfile, 0, profileData, 0, profLen);
+            encryptedProfileLen = cryptoManager.encrypt(
+                    restoredProfile, (short) 0, (short) profLen,
+                    encryptedProfileData, (short) 0,
+                    cryptoWorkBuffer);
+        } else {
+            encryptedProfileLen = (short) 0;
         }
-        profileLen = (short) profLen;
         stagingProfileLen = (short) 0;
 
         int pLen = restoredPhoto == null ? 0 : Math.min(restoredPhoto.length, CardConstants.PHOTO_MAX_LENGTH);

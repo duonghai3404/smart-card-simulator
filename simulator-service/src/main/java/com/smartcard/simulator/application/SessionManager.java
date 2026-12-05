@@ -193,7 +193,10 @@ public class SessionManager {
                         "Session is not ready to receive APDU in state: " + session.getStatus());
             }
 
-            ApduExecutionResult result = jCardSimAdapter.transmit(session.getCardSimulator(), commandHex);
+            ApduExecutionResult result = jCardSimAdapter.transmit(
+                    session.getCardSimulator(),
+                    commandHex,
+                    properties.getApdu().getExecutionTimeoutMs());
             metrics.recordApduExecution(result.executionTimeMs(), "9000".equals(result.statusWord()));
             session.setLastActivityAt(Instant.now());
 

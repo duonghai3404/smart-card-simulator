@@ -108,6 +108,7 @@ public class SimulatorProperties {
         private String serviceToken;
         private String jwtSecret;
         private boolean jwtRequired = true;
+        private int rateLimitPerSecond = 100;
 
         public String getServiceToken() {
             return serviceToken;
@@ -131,6 +132,14 @@ public class SimulatorProperties {
 
         public void setJwtRequired(boolean jwtRequired) {
             this.jwtRequired = jwtRequired;
+        }
+
+        public int getRateLimitPerSecond() {
+            return rateLimitPerSecond;
+        }
+
+        public void setRateLimitPerSecond(int rateLimitPerSecond) {
+            this.rateLimitPerSecond = rateLimitPerSecond;
         }
     }
 
