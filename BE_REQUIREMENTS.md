@@ -48,9 +48,14 @@ Simulator chỉ lưu trạng thái nội bộ thẻ (`.enc`). BE là nguồn d�
 - Sau `SELECT`, gọi trực tiếp: `GET_CARD_INFO` (`8011`), `GET_PROFILE` (`8041 P1 P2`, Applet tự giải mã AES), `GET_PHOTO_INFO` (`8044`), `READ_PHOTO` (`8043 P1 P2`).
 - *(Tùy chọn)* Gọi `GET_CARD_CAPABILITIES` (`8051000009`) để kiểm tra khả năng crypto của Applet (`ECDSA`, `AES`, `SHA256`, `Counter`).
 
-### 3.3. Xác thực PIN & Xem dữ liệu nhạy cảm từ DB (Scope `card:use`)
-- Gửi `VERIFY_PIN` (`80200000`) → chỉ khi `9000` mới trả số dư/lịch sử/dữ liệu chi tiết từ DB.
-- Gặp `63Cx` → báo sai PIN còn `x` lần + ghi audit; gặp `6983` → cập nhật thẻ bị khóa trong DB + ghi `PIN_BLOCKED`.
+### 3.3. Xác thực PIN, Khóa tạm có thời hạn & Đổi PIN lần đầu (Scope `card:use`)
+- **Chính sách PIN:** Cố định đúng **6 chữ số `0–9`**, tổng tối đa **9 lần sai** trên thẻ (`63C8`..`63C1`, lần thứ 9 → `6983` khóa cứng chỉ Admin mở được).
+- **Khóa tạm có thời hạn ở BE (3 đợt × 3 lần):**
+  - Đợt 1 (khi `triesRemaining == 6`): BE đặt `pinLockedUntil = now + 5 phút` (tạm khóa 5 phút, chưa cho gọi tiếp xuống thẻ).
+  - Đợt 2 (khi `triesRemaining == 3`): BE đặt `pinLockedUntil = now + 15 phút` (tạm khóa 15 phút).
+  - Đợt 3 (nhận `6983`, `triesRemaining == 0`): Thẻ tự khóa cứng `STATE_BLOCKED` → BE cập nhật DB `BLOCKED`, chỉ Admin mở được bằng `UNBLOCK_CARD` (`80610000`, scope `card:admin`).
+- **Bắt buộc đổi PIN lần đầu:** Sau khi đăng nhập, BE kiểm tra `GET_PIN_STATUS` (`8022000005` — byte thứ 5 `mustChangePin == 1`) hoặc gặp `9A0D` khi ký → ép người dùng gọi `CHANGE_PIN` sang PIN 6 số mạnh (không yếu như `123456`/`111111`, không trùng PIN cũ).
+- **One-shot PIN:** Sau mỗi lần `SIGN_TRANSACTION` (`0x50`) thành công, thẻ tự reset trạng thái PIN → giao dịch tiếp theo bắt buộc `VERIFY_PIN` lại.
 
 ### 3.4. Sửa hồ sơ / Ảnh / Đổi PIN (Scope `card:use`, BẮT BUỘC PIN)
 - **Sửa Profile:** `VERIFY_PIN` → merge TLV mới (`≤ 1024B`) → gửi `SET_PROFILE` (`90/80 40`).

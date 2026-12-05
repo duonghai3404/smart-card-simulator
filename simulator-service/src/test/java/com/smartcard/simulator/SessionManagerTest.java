@@ -57,15 +57,15 @@ class SessionManagerTest {
         assertTrue(selectResult.selectSucceeded());
         assertEquals(SessionStatus.ACTIVE, session.getStatus());
 
-        // 4. Initialize Card & Verify PIN via APDU
+        // 4. Initialize Card & Verify PIN via APDU (6-digit PIN)
         ApduExecutionResult initResult = sessionManager.transmitApdu(
                 session.getSessionId(),
-                "801000001C010102030405060708090A0B0C0D0E0F100553563030310431323334");
+                "801000001E010102030405060708090A0B0C0D0E0F1005535630303106313233343536");
         assertEquals("9000", initResult.statusWord());
 
         ApduExecutionResult wrongPin = sessionManager.transmitApdu(
-                session.getSessionId(), "80200000050439393939");
-        assertEquals("63C2", wrongPin.statusWord());
+                session.getSessionId(), "802000000706393939393939");
+        assertEquals("63C8", wrongPin.statusWord());
 
         // 5. Reset card (RESET_CARD)
         sessionManager.resetSession(session.getSessionId(), "RESET_CARD");
@@ -136,15 +136,21 @@ class SessionManagerTest {
         assertEquals("9000", sessionManager.transmitApdu(
                 s1.getSessionId(), "00A4040006F05353430101").statusWord());
 
-        // Init (studentId=SV001, PIN=1234), gen keypair, verify PIN, write TLV, sign tx 1, fail 1 PIN
+        // Init (studentId=SV001, PIN=123456), gen keypair, verify PIN, write TLV, sign tx 1, fail 1 PIN
         assertEquals("9000", sessionManager.transmitApdu(
                 s1.getSessionId(),
-                "801000001C010102030405060708090A0B0C0D0E0F100553563030310431323334").statusWord());
+                "801000001E010102030405060708090A0B0C0D0E0F1005535630303106313233343536").statusWord());
         assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "80300000").statusWord());
-        assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "80200000050431323334").statusWord());
+        assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "802000000706313233343536").statusWord());
 
         String tlvHex = "0101055356303031020454657374";
         assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "804000000E" + tlvHex).statusWord());
+
+        // Change default PIN 123456 -> 258047 before signing (banking mustChangePin policy)
+        assertEquals("9000", sessionManager.transmitApdu(
+                s1.getSessionId(), "802100000E0631323334353606323538303437").statusWord());
+        assertEquals("9000", sessionManager.transmitApdu(
+                s1.getSessionId(), "802000000706323538303437").statusWord());
 
         String signPayloadHex = "01" + "11".repeat(115);
         ApduExecutionResult sign1 = sessionManager.transmitApdu(
@@ -152,8 +158,8 @@ class SessionManagerTest {
         assertEquals("9000", sign1.statusWord());
         assertTrue(sign1.dataHex().startsWith("00000001"));
 
-        assertEquals("63C2", sessionManager.transmitApdu(
-                s1.getSessionId(), "80200000050439393939").statusWord());
+        assertEquals("63C8", sessionManager.transmitApdu(
+                s1.getSessionId(), "802000000706393939393939").statusWord());
 
         Path encFile = tempStorageDir.resolve(cardId + ".enc");
         assertTrue(Files.exists(encFile), "Encrypted card snapshot file must exist on disk");
@@ -177,11 +183,11 @@ class SessionManagerTest {
         assertEquals("9000", restartedManager.transmitApdu(
                 restored.getSessionId(), "00A4040006F05353430101").statusWord());
 
-        // Preserved PIN tries remaining (2 -> 1)
-        assertEquals("63C1", restartedManager.transmitApdu(
-                restored.getSessionId(), "80200000050438383838").statusWord());
+        // Preserved PIN tries remaining (8 -> 7)
+        assertEquals("63C7", restartedManager.transmitApdu(
+                restored.getSessionId(), "802000000706383838383838").statusWord());
         assertEquals("9000", restartedManager.transmitApdu(
-                restored.getSessionId(), "80200000050431323334").statusWord());
+                restored.getSessionId(), "802000000706323538303437").statusWord());
 
         // Preserved TLV profile & counter
         ApduExecutionResult getProf = restartedManager.transmitApdu(
@@ -193,6 +199,10 @@ class SessionManagerTest {
                 restored.getSessionId(), "8050000074" + signPayloadHex);
         assertEquals("9000", sign2.statusWord());
         assertTrue(sign2.dataHex().startsWith("00000002"));
+
+        // Re-verify PIN before WRITE_PHOTO because SIGN_TRANSACTION resets PIN (one-shot)
+        assertEquals("9000", restartedManager.transmitApdu(
+                restored.getSessionId(), "802000000706323538303437").statusWord());
 
         // Write a 6,000-byte photo in 250-byte chunks (CLA=90 intermediate, 80 final) and verify persistence across restart
         byte[] photo = new byte[6000];
@@ -217,7 +227,7 @@ class SessionManagerTest {
         assertEquals("9000", thirdManager.transmitApdu(
                 restoredWithPhoto.getSessionId(), "00A4040006F05353430101").statusWord());
         assertEquals("9000", thirdManager.transmitApdu(
-                restoredWithPhoto.getSessionId(), "80200000050431323334").statusWord());
+                restoredWithPhoto.getSessionId(), "802000000706323538303437").statusWord());
 
         ApduExecutionResult photoInfo = thirdManager.transmitApdu(
                 restoredWithPhoto.getSessionId(), "8044000002");
@@ -237,5 +247,49 @@ class SessionManagerTest {
         // RECREATE deletes persisted snapshot so card starts blank again
         thirdManager.resetSession(restoredWithPhoto.getSessionId(), "RECREATE");
         assertFalse(Files.exists(encFile), "RECREATE should remove persisted card snapshot");
+    }
+
+    @Test
+    void testBlockAndUnblockWithPersistedProfile() {
+        String cardId = "card_unblock_test";
+        SimulatorSession s1 = sessionManager.createSession(cardId, "STUDENT_CARD_V1");
+        sessionManager.installApplet(s1.getSessionId(), "F05353430101", null);
+        assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "00A4040006F05353430101").statusWord());
+        assertEquals("9000", sessionManager.transmitApdu(
+                s1.getSessionId(), "801000001E010102030405060708090A0B0C0D0E0F1005535630303106313233343536").statusWord());
+        assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "80300000").statusWord());
+        assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "802000000706313233343536").statusWord());
+        // Set profile (encrypted on-card with AES)
+        assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "80400000080101055356303031").statusWord());
+        // Block card
+        assertEquals("9000", sessionManager.transmitApdu(s1.getSessionId(), "80600000").statusWord());
+
+        // Simulate restart / idle timeout -> new session restores from .enc
+        SessionManager restarted = new SessionManager(
+                new InMemorySessionRegistry(), new JCardSimAdapter(), properties);
+        SimulatorSession s2 = restarted.createSession(cardId, "STUDENT_CARD_V1");
+        assertEquals("9000", restarted.transmitApdu(s2.getSessionId(), "00A4040006F05353430101").statusWord());
+        // Unblock card (80 61 00 00) from a brand-new thread (simulating a different Tomcat HTTP worker thread)
+        java.util.concurrent.atomic.AtomicReference<Throwable> threadErr = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread otherHttpThread = new Thread(() -> {
+            try {
+                assertEquals("9000", restarted.transmitApdu(s2.getSessionId(), "80610000").statusWord());
+                // Read profile back via APDU to prove on-card AES decrypt matches host-restored ciphertext
+                assertEquals("0101055356303031", restarted.transmitApdu(s2.getSessionId(), "80410000C8").dataHex());
+            } catch (Throwable t) {
+                threadErr.set(t);
+            }
+        });
+        otherHttpThread.start();
+        try {
+            otherHttpThread.join(5000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail(e);
+        }
+        assertNull(threadErr.get(), () -> "Cross-thread unblock/persist failed: " + threadErr.get());
+        // Terminate card (80 62 00 00) & Admin reactivate (80 61 01 00)
+        assertEquals("9000", restarted.transmitApdu(s2.getSessionId(), "80620000").statusWord());
+        assertEquals("9000", restarted.transmitApdu(s2.getSessionId(), "80610100").statusWord());
     }
 }

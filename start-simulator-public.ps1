@@ -34,6 +34,12 @@ if ($PortInUse) {
     throw "Cong $Port dang duoc su dung boi PID $($PortInUse.OwningProcess). Hay truyen -Port khac (vd: -Port 8082)."
 }
 
+Write-Host "Dang build lai student-card-applet vao local Maven repo..." -ForegroundColor DarkCyan
+& $MvnCmd -o -f $PomPath install -DskipTests -pl student-card-applet
+if ($LASTEXITCODE -ne 0) {
+    throw "Build student-card-applet that bai."
+}
+
 Write-Host "Dang khoi dong Simulator Service tai http://localhost:$Port (nhan Ctrl+C de dung)..." -ForegroundColor Cyan
 
 & $MvnCmd -o -f $PomPath spring-boot:run -pl simulator-service "-Dspring-boot.run.arguments=--server.port=$Port"

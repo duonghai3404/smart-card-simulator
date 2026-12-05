@@ -133,12 +133,12 @@ class SimulatorControllerTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.error.code").value("INVALID_APDU"));
 
-        // 5. Initialize & Wrong PIN -> HTTP 200 with statusWord 63C2
+        // 5. Initialize & Wrong PIN -> HTTP 200 with statusWord 63C8 (9 max attempts -> 8 remaining)
         mockMvc.perform(post("/api/v1/simulators/{id}/apdu", sessionId)
                         .header("Authorization", TOKEN)
                         .header("X-Internal-Token", adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"command\":\"801000001C010102030405060708090A0B0C0D0E0F100553563030310431323334\"}"))
+                        .content("{\"command\":\"801000001E010102030405060708090A0B0C0D0E0F1005535630303106313233343536\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.statusWord").value("9000"));
 
@@ -146,9 +146,9 @@ class SimulatorControllerTest {
                         .header("Authorization", TOKEN)
                         .header("X-Internal-Token", adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"command\":\"80200000050439393939\"}"))
+                        .content("{\"command\":\"802000000706393939393939\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.statusWord").value("63C2"));
+                .andExpect(jsonPath("$.data.statusWord").value("63C8"));
 
         // 6. Non-existent session -> 404 SESSION_NOT_FOUND
         mockMvc.perform(post("/api/v1/simulators/sim_nonexistent/apdu")
@@ -230,7 +230,7 @@ class SimulatorControllerTest {
                         .header("Authorization", TOKEN)
                         .header("X-Internal-Token", adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"command\":\"801000001C010102030405060708090A0B0C0D0E0F100553563030310431323334\"}"))
+                        .content("{\"command\":\"801000001E010102030405060708090A0B0C0D0E0F1005535630303106313233343536\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.statusWord").value("9000"));
 
@@ -238,7 +238,7 @@ class SimulatorControllerTest {
                         .header("Authorization", TOKEN)
                         .header("X-Internal-Token", adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"command\":\"80200000050431323334\"}"))
+                        .content("{\"command\":\"802000000706313233343536\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.statusWord").value("9000"));
 
@@ -327,7 +327,7 @@ class SimulatorControllerTest {
                 .andExpect(jsonPath("$.data.cardState").value("INITIALIZED"))
                 .andExpect(jsonPath("$.data.studentId").value("SV001"))
                 .andExpect(jsonPath("$.data.pinInitialized").value(true))
-                .andExpect(jsonPath("$.data.pinTriesRemaining").value(3))
+                .andExpect(jsonPath("$.data.pinTriesRemaining").value(9))
                 .andExpect(jsonPath("$.data.profile.studentCode").value("SV001"))
                 .andExpect(jsonPath("$.data.photoBytes").value(4))
                 .andExpect(jsonPath("$.data.photoBase64").value("/9j/2Q=="));

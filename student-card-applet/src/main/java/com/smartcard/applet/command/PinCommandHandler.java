@@ -67,7 +67,8 @@ public class PinCommandHandler {
         buffer[(short) 1] = context.getPinManager().isValidated() ? (byte) 1 : (byte) 0;
         buffer[(short) 2] = context.getPinManager().getTriesRemaining();
         buffer[(short) 3] = context.getPinManager().isBlocked() ? (byte) 1 : (byte) 0;
+        buffer[(short) 4] = context.getPinManager().isMustChangePin() ? (byte) 1 : (byte) 0;
 
-        apdu.setOutgoingAndSend((short) 0, (short) 4);
+        apdu.setOutgoingAndSend((short) 0, (short) 5);
     }
 }

@@ -166,10 +166,10 @@ export interface SimulatorApiResponse<T> {
 | `SW` | Hằng số | Ý nghĩa & Hành động cho BE |
 | :---: | :--- | :--- |
 | `9000` | `SW_SUCCESS` | Thành công. |
-| `63Cx` | — | Sai PIN, còn `x` lần thử (`63C2` = còn 2, `63C1` = còn 1). |
+| `63Cx` | — | Sai PIN, còn `x` lần thử trên thẻ (`63C8`..`63C1`, tối đa `9` lần = 3 đợt × 3 lần). |
 | `6700` | `SW_WRONG_LENGTH` | Sai độ dài dữ liệu (vượt `1024B` profile, vượt `15360B` ảnh...). |
 | `6982` | `SW_SECURITY_STATUS_NOT_SATISFIED` | Chưa `VERIFY_PIN` trong phiên hiện tại. |
-| `6983` | `SW_AUTH_BLOCKED` | PIN đã bị khóa (sai 3 lần). |
+| `6983` | `SW_AUTH_BLOCKED` | PIN đã bị khóa cứng (hết `9` lần thử sai — chỉ Admin mở được bằng `UNBLOCK_CARD`). |
 | `6985` | `SW_CONDITIONS_NOT_SATISFIED` | Điều kiện/trạng thái không hợp lệ (hoặc sai MAC giải mã profile AES). |
 | `6A80` | `SW_WRONG_DATA` | Sai định dạng TLV, sai `P1/P2`, sai offset. |
 | `6D00` | `SW_INS_NOT_SUPPORTED` | `INS` không hỗ trợ. |
@@ -179,13 +179,14 @@ export interface SimulatorApiResponse<T> {
 | `9A03` | `SW_CARD_TERMINATED` | Thẻ đã `TERMINATED`. |
 | `9A04` | `SW_KEY_PAIR_NOT_INIT` | Chưa `GENERATE_KEY_PAIR`. |
 | `9A05` | `SW_KEY_PAIR_ALREADY_INIT` | Cặp khóa đã tồn tại. |
-| `9A06` | `SW_INVALID_PIN_FORMAT` | PIN phải dài `4–8` bytes. |
+| `9A06` | `SW_INVALID_PIN_FORMAT` | PIN không hợp lệ: bắt buộc đúng `6` chữ số `0–9`, không trùng PIN cũ, không yếu (`000000`, `111111`, `123456`, `654321`). |
 | `9A07` | `SW_INVALID_TRANSACTION_PAYLOAD` | Payload ký khác `116` bytes. |
 | `9A08` | `SW_COUNTER_OVERFLOW` | Tràn bộ đếm giao dịch 32-bit (`0xFFFFFFFF`), cần cấp thẻ mới. |
 | `9A09` | `SW_PROFILE_NOT_INIT` | Thẻ chưa có hồ sơ TLV. |
 | `9A0A` | `SW_UNSUPPORTED_CRYPTO` | Runtime không hỗ trợ thuật toán mật mã yêu cầu. |
 | `9A0B` | `SW_CARD_ALREADY_INIT` | Thẻ đã `INITIALIZE_CARD` trước đó. |
 | `9A0C` | `SW_PHOTO_NOT_INIT` | Thẻ chưa có dữ liệu ảnh. |
+| `9A0D` | `SW_PIN_CHANGE_REQUIRED` | Bắt buộc đổi PIN mặc định lần đầu (`CHANGE_PIN`) trước khi ký giao dịch (`SIGN_TRANSACTION`). |
 
 ---
 
@@ -194,13 +195,13 @@ export interface SimulatorApiResponse<T> {
 | Nhóm | Tên lệnh | CLA INS P1 P2 | Scope | Cần PIN | `Data` gửi vào | `Data` trả về (+ `9000`) |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
 | **Select** | `SELECT` | `00 A4 04 00` | `card:use` | Không | `<appletAid>` (`5–16B`) | *(Rỗng)* |
-| **Card** | `INITIALIZE_CARD` | `80 10 00 00` | `card:provision` | Không | `01(1B)+cardId(16B)+stuLen(1B)+stuId(≤32B)+pinLen(1B)+pin(4–8B)` | *(Rỗng)* |
+| **Card** | `INITIALIZE_CARD` | `80 10 00 00` | `card:provision` | Không | `01(1B)+cardId(16B)+stuLen(1B)+stuId(≤32B)+06(1B)+pin(6 digits)` | *(Rỗng)* |
 | **Card** | `GET_CARD_INFO` | `80 11 00 00` | `card:use` | Không | *(Le=`00`)* | `01(1B)+state(1B)+cardId(16B)+stuLen(1B)+stuId+01(1B)` |
 | **Card** | `GET_CARD_STATUS` | `80 12 00 00` | `card:use` | Không | *(Le=`06`)* | `state(1B)+pinBlocked(1B)+attempts(1B)+validated(1B)+keyInit(1B)+profileInit(1B)` |
 | **Card** | `GET_CARD_CAPABILITIES` | `80 51 00 00` | `card:use` | Không | *(Le=`09`)* | `proto(1B)+ver(2B)+caps(2B: bit0=ECDSA, bit1=AES, bit2=SHA256, bit4=Counter)+maxCmd(2B)+maxResp(2B)` |
-| **PIN** | `VERIFY_PIN` | `80 20 00 00` | `card:use` | — | `pinLen(1B)+pin(4–8B)` | *(Rỗng)* |
+| **PIN** | `VERIFY_PIN` | `80 20 00 00` | `card:use` | — | `06(1B)+pin(6 digits)` | *(Rỗng)* |
 | **PIN** | `CHANGE_PIN` | `80 21 00 00` | `card:use` | PIN cũ | `oldLen(1B)+oldPin+newLen(1B)+newPin` | *(Rỗng)* |
-| **PIN** | `GET_PIN_STATUS` | `80 22 00 00` | `card:use` | Không | *(Le=`04`)* | `pinInit(1B)+validated(1B)+attempts(1B)+blocked(1B)` |
+| **PIN** | `GET_PIN_STATUS` | `80 22 00 00` | `card:use` | Không | *(Le=`05`)* | `pinInit(1B)+validated(1B)+attempts(1B)+blocked(1B)+mustChangePin(1B)` |
 | **Crypto** | `GENERATE_KEY_PAIR` | `80 30 00 00` | `card:provision` | Không | *(Rỗng)* | *(Rỗng)* |
 | **Crypto** | `GET_PUBLIC_KEY` | `80 31 00 00` | `card:use` | Không | *(Le=`43`)* | `01(1B)+41(1B)+04\|\|X(32B)\|\|Y(32B)` (`67B`) |
 | **Crypto** | `GET_COUNTER` | `80 32 00 00` | `card:use` | Không | *(Le=`04`)* | `counter(4B unsigned big-endian)` |

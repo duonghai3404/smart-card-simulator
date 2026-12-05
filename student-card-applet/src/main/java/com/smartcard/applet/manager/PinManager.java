@@ -6,26 +6,30 @@ import javacard.framework.OwnerPIN;
 import javacard.framework.Util;
 
 /**
- * Manages cardholder PIN verification, retries, and host-side simulator backup.
+ * Manages cardholder PIN verification, banking-grade PIN policy (numeric-only,
+ * weak-PIN rejection, first-login mustChangePin enforcement), retries, and host-side backup.
  */
 public class PinManager {
 
     private OwnerPIN pin;
+    private boolean mustChangePin;
     // Host-side simulation backup only (never exposed via APDU)
     private final byte[] pinSnapshotBytes;
     private byte pinSnapshotLen;
 
     public PinManager() {
         this.pin = new OwnerPIN(CardConstants.PIN_MAX_ATTEMPTS, CardConstants.PIN_MAX_LENGTH);
+        this.mustChangePin = false;
         this.pinSnapshotBytes = new byte[CardConstants.PIN_MAX_LENGTH];
         this.pinSnapshotLen = (byte) 0;
     }
 
     public void initializePin(byte[] buffer, short offset, byte pinLen) {
-        validatePinLength(pinLen);
+        validateNumericPin(buffer, offset, pinLen);
         pin.update(buffer, offset, pinLen);
         Util.arrayCopy(buffer, offset, pinSnapshotBytes, (short) 0, pinLen);
         pinSnapshotLen = pinLen;
+        mustChangePin = true;
     }
 
     public boolean verifyPin(byte[] buffer, short offset, byte pinLen) {
@@ -46,16 +50,61 @@ public class PinManager {
             ISOException.throwIt((short) (0x63C0 | (triesLeft & 0x0F)));
         }
 
-        validatePinLength(newPinLen);
+        validateStrongNewPin(buffer, newOffset, newPinLen);
+        if (oldPinLen == newPinLen
+                && Util.arrayCompare(buffer, oldOffset, buffer, newOffset, (short) (oldPinLen & 0xFF)) == (byte) 0) {
+            ISOException.throwIt(CardConstants.SW_INVALID_PIN_FORMAT);
+        }
+
         pin.update(buffer, newOffset, newPinLen);
         Util.arrayCopy(buffer, newOffset, pinSnapshotBytes, (short) 0, newPinLen);
         pinSnapshotLen = newPinLen;
+        mustChangePin = false;
     }
 
-    public void validatePinLength(byte pinLen) {
+    public void validateNumericPin(byte[] buffer, short offset, byte pinLen) {
         if (pinLen < CardConstants.PIN_MIN_LENGTH || pinLen > CardConstants.PIN_MAX_LENGTH) {
             ISOException.throwIt(CardConstants.SW_INVALID_PIN_FORMAT);
         }
+        for (short i = (short) 0; i < (short) (pinLen & 0xFF); i++) {
+            byte c = buffer[(short) (offset + i)];
+            if (c < (byte) '0' || c > (byte) '9') {
+                ISOException.throwIt(CardConstants.SW_INVALID_PIN_FORMAT);
+            }
+        }
+    }
+
+    /**
+     * Banking PIN policy: must be 4-8 ASCII digits, not all identical (e.g. 0000, 111111),
+     * and not a strictly sequential ascending/descending run (e.g. 1234, 123456, 654321).
+     */
+    public void validateStrongNewPin(byte[] buffer, short offset, byte pinLen) {
+        validateNumericPin(buffer, offset, pinLen);
+        short len = (short) (pinLen & 0xFF);
+
+        boolean allSame = true;
+        boolean ascending = true;
+        boolean descending = true;
+        for (short i = (short) 1; i < len; i++) {
+            byte prev = buffer[(short) (offset + i - 1)];
+            byte curr = buffer[(short) (offset + i)];
+            if (curr != prev) {
+                allSame = false;
+            }
+            if ((short) (curr - prev) != (short) 1) {
+                ascending = false;
+            }
+            if ((short) (prev - curr) != (short) 1) {
+                descending = false;
+            }
+        }
+        if (allSame || ascending || descending) {
+            ISOException.throwIt(CardConstants.SW_INVALID_PIN_FORMAT);
+        }
+    }
+
+    public boolean isMustChangePin() {
+        return mustChangePin;
     }
 
     public boolean isValidated() {
@@ -87,6 +136,11 @@ public class PinManager {
     }
 
     public void restorePin(byte[] restoredPin, byte triesRemaining) {
+        restorePin(restoredPin, triesRemaining, false);
+    }
+
+    public void restorePin(byte[] restoredPin, byte triesRemaining, boolean mustChangePin) {
+        this.mustChangePin = mustChangePin;
         pin = new OwnerPIN(CardConstants.PIN_MAX_ATTEMPTS, CardConstants.PIN_MAX_LENGTH);
         if (restoredPin != null
                 && restoredPin.length >= CardConstants.PIN_MIN_LENGTH

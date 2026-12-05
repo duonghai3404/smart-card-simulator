@@ -155,18 +155,7 @@ public class StudentProfileManager {
         if (encryptedProfileLen == (short) 0) {
             return new byte[0];
         }
-        short plainLen = cryptoManager.decrypt(
-                encryptedProfileData, (short) 0, encryptedProfileLen,
-                cryptoWorkBuffer, (short) 0);
-        try {
-            byte[] copy = new byte[plainLen];
-            if (plainLen > 0) {
-                System.arraycopy(cryptoWorkBuffer, 0, copy, 0, plainLen);
-            }
-            return copy;
-        } finally {
-            Util.arrayFillNonAtomic(cryptoWorkBuffer, (short) 0, WORK_BUFFER_LEN, (byte) 0);
-        }
+        return cryptoManager.decryptForHostSnapshot(encryptedProfileData, (short) 0, encryptedProfileLen);
     }
 
     public byte[] exportPhotoBytes() {
@@ -180,10 +169,9 @@ public class StudentProfileManager {
     public void restoreProfileAndPhoto(byte[] restoredProfile, byte[] restoredPhoto) {
         int profLen = restoredProfile == null ? 0 : Math.min(restoredProfile.length, CardConstants.PROFILE_MAX_LENGTH);
         if (profLen > 0) {
-            encryptedProfileLen = cryptoManager.encrypt(
+            encryptedProfileLen = cryptoManager.encryptForHostSnapshot(
                     restoredProfile, (short) 0, (short) profLen,
-                    encryptedProfileData, (short) 0,
-                    cryptoWorkBuffer);
+                    encryptedProfileData, (short) 0);
         } else {
             encryptedProfileLen = (short) 0;
         }

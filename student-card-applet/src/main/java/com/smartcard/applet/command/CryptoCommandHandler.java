@@ -38,6 +38,9 @@ public class CryptoCommandHandler {
 
     public void handleSignTransaction(APDU apdu) {
         context.getCardStateManager().ensureReadyToSign();
+        if (context.getPinManager().isMustChangePin()) {
+            ISOException.throwIt(CardConstants.SW_PIN_CHANGE_REQUIRED);
+        }
         if (!context.getPinManager().isValidated()) {
             ISOException.throwIt(CardConstants.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
@@ -47,5 +50,7 @@ public class CryptoCommandHandler {
         short responseLen = context.getSignatureManager().signTransaction(
                 buffer, bytesRead, context.getKeyManager(), context.getCounterManager());
         apdu.setOutgoingAndSend((short) 0, responseLen);
+        // One-shot PIN: require fresh VERIFY_PIN for each subsequent transaction signature
+        context.getPinManager().reset();
     }
 }

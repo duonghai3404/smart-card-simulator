@@ -53,6 +53,7 @@ public final class SimulatorDtos {
             String studentId,
             boolean pinInitialized,
             int pinTriesRemaining,
+            boolean mustChangePin,
             boolean keyGenerated,
             String publicKeyHex,
             long transactionCounter,

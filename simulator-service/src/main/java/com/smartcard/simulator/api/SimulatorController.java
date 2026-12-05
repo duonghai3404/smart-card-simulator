@@ -264,6 +264,7 @@ public class SimulatorController {
                 studentId,
                 snapshot.getPinBytes().length > 0,
                 snapshot.getPinTriesRemaining() & 0xFF,
+                snapshot.isMustChangePin(),
                 snapshot.isKeyGenerated(),
                 publicKeyHex,
                 counter,
