@@ -106,6 +106,8 @@ public class SimulatorProperties {
 
     public static class SecurityConfig {
         private String serviceToken;
+        private String jwtSecret;
+        private boolean jwtRequired = true;
 
         public String getServiceToken() {
             return serviceToken;
@@ -113,6 +115,22 @@ public class SimulatorProperties {
 
         public void setServiceToken(String serviceToken) {
             this.serviceToken = serviceToken;
+        }
+
+        public String getJwtSecret() {
+            return jwtSecret;
+        }
+
+        public void setJwtSecret(String jwtSecret) {
+            this.jwtSecret = jwtSecret;
+        }
+
+        public boolean isJwtRequired() {
+            return jwtRequired;
+        }
+
+        public void setJwtRequired(boolean jwtRequired) {
+            this.jwtRequired = jwtRequired;
         }
     }
 

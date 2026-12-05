@@ -13,10 +13,11 @@
 | :--- | :--- | :--- | :--- |
 | **Base URL** | `http://localhost:8080` *(hoặc `:8081`)* | — | Docker nội bộ: `http://simulator:8080` |
 | **Content-Type** | `application/json` | — | Bắt buộc cho mọi `POST` request |
-| **Auth Header** | `Authorization: Bearer <token>` | `SIMULATOR_SERVICE_TOKEN` | Mặc định dev: `dev-simulator-secret-token-12345`. Riêng `GET /actuator/health` không cần auth. |
+| **Auth Header** | `Authorization: Bearer <token>` | `SIMULATOR_SERVICE_TOKEN` | Mặc định dev: `dev-simulator-secret-token-12345`. Riêng `/actuator/health`, `/actuator/info` không cần auth. |
+| **Internal JWT Header** | `X-Internal-Token: <hs256_jwt>` | `SIMULATOR_JWT_SECRET` | Mặc định dev: `dev-simulator-internal-jwt-secret-32bytes`. JWT HS256 ngắn hạn chứa `exp` và `scopes` (`card:use`, `card:provision`, `card:admin`, `system:read`) hoặc `role: "ADMIN"`. |
 
 ### 1.2. Giới hạn & Ràng buộc vận hành (SLA / Constraints)
-- **Session TTL:** `30 phút` kể từ lúc tạo; **Idle Timeout:** `10 phút` không có hoạt động.
+- **Session TTL:** `30 phút` kể từ lúc tạo; **Idle Timeout:** `1 phút` không có hoạt động (dọn dẹp mỗi `15 giây`).
 - **Số session đồng thời tối đa:** `100` (`429 SESSION_LIMIT_EXCEEDED`).
 - **Concurrency trên mỗi Session:** Simulator giữ `ExecutionLock` theo từng `sessionId`. BE **phải gửi tuần tự** từng lệnh APDU trên cùng `sessionId`; gửi song song sẽ nhận `409 SESSION_BUSY`.
 - **APDU Payload:** Tối đa `65535 bytes` (`413 APDU_TOO_LARGE`). Chuỗi `command` phải là HEX viết liền (`[0-9A-Fa-f]+`), độ dài chẵn, tối thiểu `8` ký tự (`4` bytes).

@@ -7,10 +7,13 @@ import com.smartcard.simulator.api.dto.SimulatorDtos.*;
 import com.smartcard.simulator.api.exception.ErrorCode;
 import com.smartcard.simulator.api.exception.SimulatorException;
 import com.smartcard.simulator.application.SessionManager;
+import com.smartcard.simulator.config.InternalJwtService;
+import com.smartcard.simulator.config.ServiceTokenAuthFilter;
 import com.smartcard.simulator.config.SimulatorProperties;
 import com.smartcard.simulator.domain.apdu.ApduExecutionResult;
 import com.smartcard.simulator.domain.session.SimulatorSession;
 import com.smartcard.simulator.infrastructure.jcardsim.JCardSimAdapter;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -113,9 +116,11 @@ public class SimulatorController {
     @PostMapping("/{sessionId}/apdu")
     public ResponseEntity<ApiResponse<TransmitApduResponse>> transmitApdu(
             @PathVariable("sessionId") String sessionId,
-            @Valid @RequestBody TransmitApduRequest request) {
+            @Valid @RequestBody TransmitApduRequest request,
+            HttpServletRequest httpRequest) {
         String commandHex = request.command();
         validateApduCommandHex(commandHex);
+        enforceApduScope(httpRequest, commandHex);
 
         ApduExecutionResult result = sessionManager.transmitApdu(sessionId, commandHex);
         TransmitApduResponse data = new TransmitApduResponse(
@@ -134,7 +139,11 @@ public class SimulatorController {
     @PostMapping("/{sessionId}/reset")
     public ResponseEntity<ApiResponse<ResetSessionResponse>> resetSession(
             @PathVariable("sessionId") String sessionId,
-            @Valid @RequestBody ResetSessionRequest request) {
+            @Valid @RequestBody ResetSessionRequest request,
+            HttpServletRequest httpRequest) {
+        if ("RECREATE".equalsIgnoreCase(request.mode())) {
+            requireScope(httpRequest, InternalJwtService.SCOPE_CARD_ADMIN);
+        }
         SimulatorSession session = sessionManager.resetSession(sessionId, request.mode());
         ResetSessionResponse data = new ResetSessionResponse(
                 session.getSessionId(),
@@ -170,6 +179,34 @@ public class SimulatorController {
                 terminatedAt
         );
         return ResponseEntity.ok(ApiResponse.ok(data));
+    }
+
+    private void enforceApduScope(HttpServletRequest request, String commandHex) {
+        String normalized = commandHex.replaceAll("\\s+", "").toUpperCase();
+        if (normalized.length() < 4) {
+            return;
+        }
+        byte ins = (byte) Integer.parseInt(normalized.substring(2, 4), 16);
+        if (ins == CardConstants.INS_INITIALIZE_CARD || ins == CardConstants.INS_GENERATE_KEY_PAIR) {
+            requireScope(request, InternalJwtService.SCOPE_CARD_PROVISION);
+        } else if (ins == CardConstants.INS_BLOCK_CARD
+                || ins == CardConstants.INS_UNBLOCK_CARD
+                || ins == CardConstants.INS_TERMINATE_CARD) {
+            requireScope(request, InternalJwtService.SCOPE_CARD_ADMIN);
+        } else {
+            requireScope(request, InternalJwtService.SCOPE_CARD_USE);
+        }
+    }
+
+    private void requireScope(HttpServletRequest request, String requiredScope) {
+        if (!properties.getSecurity().isJwtRequired()) {
+            return;
+        }
+        Object attr = request.getAttribute(ServiceTokenAuthFilter.ATTR_JWT_CLAIMS);
+        if (!(attr instanceof InternalJwtService.JwtClaims claims) || !claims.hasScope(requiredScope)) {
+            throw new SimulatorException(ErrorCode.FORBIDDEN,
+                    "Insufficient scope. Required: " + requiredScope);
+        }
     }
 
     private void validateApduCommandHex(String commandHex) {

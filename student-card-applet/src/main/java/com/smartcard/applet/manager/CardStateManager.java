@@ -88,6 +88,11 @@ public class CardStateManager {
         cardState = keyGenerated ? CardConstants.STATE_ACTIVE : CardConstants.STATE_INITIALIZED;
     }
 
+    public void reactivateCard(boolean keyGenerated) {
+        ensureInitialized();
+        cardState = keyGenerated ? CardConstants.STATE_ACTIVE : CardConstants.STATE_INITIALIZED;
+    }
+
     public void terminateCard() {
         ensureInitialized();
         cardState = CardConstants.STATE_TERMINATED;

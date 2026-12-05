@@ -99,8 +99,16 @@ public class CardLifecycleHandler {
         context.getPinManager().reset();
     }
 
-    public void handleUnblockCard() {
-        context.getCardStateManager().unblockCard(context.getKeyManager().isKeyGenerated());
+    public void handleUnblockCard(APDU apdu) {
+        byte[] buffer = apdu.getBuffer();
+        byte p1 = buffer[ISO7816.OFFSET_P1];
+        if (p1 == (byte) 0x00) {
+            context.getCardStateManager().unblockCard(context.getKeyManager().isKeyGenerated());
+        } else if (p1 == (byte) 0x01) {
+            context.getCardStateManager().reactivateCard(context.getKeyManager().isKeyGenerated());
+        } else {
+            ISOException.throwIt(CardConstants.SW_WRONG_DATA);
+        }
         context.getPinManager().resetAndUnblock();
     }
 

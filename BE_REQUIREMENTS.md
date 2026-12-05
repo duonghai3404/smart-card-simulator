@@ -8,10 +8,43 @@ Tài liệu tổng hợp toàn bộ những gì **Backend (NestJS)** cần xây 
 
 | Hạng mục | Yêu cầu BE phải đáp ứng |
 | :--- | :--- |
-| **Biến môi trường** | Cấu hình `SIMULATOR_BASE_URL` (vd: `http://localhost:8080` hoặc `:8081`) và `SIMULATOR_SERVICE_TOKEN` (gửi qua header `Authorization: Bearer <token>`). |
+| **Biến môi trường** | Cấu hình `SIMULATOR_BASE_URL` (vd: `http://localhost:8080` hoặc `:8081`), `SIMULATOR_SERVICE_TOKEN` (header `Authorization: Bearer <token>`), và `SIMULATOR_JWT_SECRET` (dùng ký HS256 Internal JWT gửi qua header `X-Internal-Token`). |
 | **Tuần tự hóa APDU (Concurrency)** | Simulator khóa từng `sessionId` khi chạy APDU. BE **bắt buộc** dùng mutex/queue theo `sessionId` để gửi tuần tự từng lệnh, tránh lỗi `409 SESSION_BUSY`. |
-| **Quản lý vòng đời Session** | Simulator giới hạn tối đa `100` session đồng thời (`TTL 30 phút`, `Idle 10 phút`). BE cần:<br>• Đóng session không dùng bằng `DELETE /api/v1/simulators/{sessionId}`.<br>• Tự tạo lại session từ `cardId` (`POST /api/v1/simulators`) + `SELECT` lại Applet nếu gặp `404 SESSION_NOT_FOUND` (hết hạn hoặc Simulator restart). |
+| **Quản lý vòng đời Session** | Simulator giới hạn tối đa `100` session đồng thời (`TTL 30 phút`, **Idle 1 phút**, dọn dẹp mỗi `15 giây`). BE cần:<br>• Đóng session không dùng bằng `DELETE /api/v1/simulators/{sessionId}`.<br>• Tự tạo lại session từ `cardId` (`POST /api/v1/simulators`) + `SELECT` lại Applet nếu gặp `404 SESSION_NOT_FOUND` (hết hạn sau 1 phút không hoạt động hoặc Simulator restart). |
 | **Xử lý lỗi 2 tầng** | Không chỉ check HTTP Status (`success: true`), BE **bắt buộc** kiểm tra `data.statusWord` (`"9000"` = thành công; mọi mã khác là lỗi từ Java Card). |
+
+### 1.1. Xác thực 2 lớp & Internal Scoped JWT (`X-Internal-Token`)
+
+Mọi request từ BE gọi sang Simulator (trừ `/actuator/health`, `/actuator/info`) phải đi kèm **2 header**:
+1. `Authorization: Bearer <SIMULATOR_SERVICE_TOKEN>` — xác thực hệ thống BE được phép truy cập Simulator (`401` nếu thiếu/sai).
+2. `X-Internal-Token: <HS256_JWT>` — JWT ngắn hạn (vd `exp` 60–300 giây) do BE tự ký bằng `SIMULATOR_JWT_SECRET`, chứa `scopes` (hoặc `role: "ADMIN"` để có toàn quyền). Thiếu scope yêu cầu sẽ nhận **`403 FORBIDDEN`**.
+
+| Scope | API / Lệnh APDU được phép |
+| :--- | :--- |
+| `card:use` | Tạo/xem/đóng session, `reset (RESET_CARD)`, và các APDU thường (`SELECT`, `GET_CARD_INFO`, `GET_CARD_STATUS`, `VERIFY_PIN`, `CHANGE_PIN`, `GET_PIN_STATUS`, `GET_PUBLIC_KEY`, `GET_TRANSACTION_COUNTER`, `SET/GET_PROFILE`, `WRITE/READ/GET/CLEAR_PHOTO`, `SIGN_TRANSACTION`, `GET_CARD_CAPABILITIES` `0x51`). |
+| `card:provision` | `POST .../applet/install`, APDU `INITIALIZE_CARD` (`0x10`), `GENERATE_KEY_PAIR` (`0x30`). |
+| `card:admin` | `POST .../reset` (`RECREATE`), APDU `BLOCK_CARD` (`0x60`), `UNBLOCK_CARD` (`0x61` — `P1=0x00` mở khóa `BLOCKED`, `P1=0x01` mở lại thẻ `TERMINATED`), `TERMINATE_CARD` (`0x62`). |
+| `system:read` | `GET /api/v1/simulators`, `GET .../card`, `GET .../cards/{cardId}`, `GET /actuator/metrics/**`. |
+
+**Mẫu tạo `X-Internal-Token` trong NestJS / Node.js (không cần cài thêm thư viện):**
+```ts
+import { createHmac } from 'node:crypto';
+
+export function signInternalJwt(
+  secret: string,
+  sub: string,
+  scopes: string[],
+  role?: 'ADMIN' | 'STUDENT',
+  ttlSeconds = 120,
+): string {
+  const b64url = (obj: object) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url({ alg: 'HS256', typ: 'JWT' });
+  const payload = b64url({ sub, role, scopes, iat: now, exp: now + ttlSeconds });
+  const sig = createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+```
 
 ---
 
@@ -87,11 +120,12 @@ BE cần cung cấp endpoint nghiệp vụ (vd: `POST /cards/issue`) thực hi�
 ---
 
 ## 5. Checklist nghiệm thu cho Backend
-- [ ] Có client wrapper gọi Simulator kèm `Bearer` token và queue tuần tự theo `sessionId`.
-- [ ] Tự động khôi phục session + `SELECT` khi gặp `404 SESSION_NOT_FOUND`.
+- [ ] Có client wrapper gọi Simulator kèm `Authorization: Bearer` + `X-Internal-Token` (HS256 JWT đúng `scopes` theo từng thao tác) và queue tuần tự theo `sessionId`.
+- [ ] Tự động khôi phục session + `SELECT` khi gặp `404 SESSION_NOT_FOUND` (sau 1 phút idle hoặc restart).
 - [ ] Lưu được `cardId`, `appletAid`, `publicKey`, `lastTransactionCounter` vào DB.
-- [ ] Hoàn thiện luồng Phát hành thẻ mới (9 bước) kèm nén ảnh `< 15 KB` và chunking `SET_PROFILE`/`WRITE_PHOTO`.
+- [ ] Hoàn thiện luồng Phát hành thẻ mới (9 bước, dùng scope `card:provision`) kèm nén ảnh `< 15 KB` và chunking `SET_PROFILE`/`WRITE_PHOTO`.
 - [ ] Hoàn thiện luồng Đọc thẻ không cần PIN (`GET_CARD_INFO`, `GET_PROFILE`, `GET_PHOTO_INFO`, `READ_PHOTO`).
 - [ ] Hoàn thiện luồng Xem chi tiết từ DB có xác thực PIN (`VERIFY_PIN` → `9000` mới trả data DB; xử lý `63Cx` / `6983`).
 - [ ] Hoàn thiện luồng Sửa Profile / Ảnh / Đổi PIN (có `VERIFY_PIN`).
-- [ ] Hoàn thiện luồng Ký & Verify `SIGN_TRANSACTION` (`120B`, `ieee-p1363`, check `counter`).
+- [ ] Hoàn thiện luồng Ký & Verify `SIGN_TRANSACTION` (`120B`, `ieee-p1363`, check `counter`, xử lý `9A08` nếu tràn counter).
+- [ ] Luồng Admin khóa/hủy/mở lại thẻ (`BLOCK_CARD` `80600000`, `TERMINATE_CARD` `80620000`, `UNBLOCK_CARD` `80610000` hoặc `80610100` để mở lại thẻ `TERMINATED`) dùng JWT có scope `card:admin`.

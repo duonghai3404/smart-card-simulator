@@ -57,7 +57,7 @@ public class CommandDispatcher {
                 lifecycleHandler.handleBlockCard();
                 break;
             case CardConstants.INS_UNBLOCK_CARD:
-                lifecycleHandler.handleUnblockCard();
+                lifecycleHandler.handleUnblockCard(apdu);
                 break;
             case CardConstants.INS_TERMINATE_CARD:
                 lifecycleHandler.handleTerminateCard();
