@@ -40,6 +40,11 @@ public class InMemorySessionRegistry implements SessionRegistry {
     }
 
     @Override
+    public List<SimulatorSession> findAll() {
+        return List.copyOf(sessions.values());
+    }
+
+    @Override
     public List<SimulatorSession> findExpiredSessions(Instant now, int idleTimeoutMinutes) {
         return sessions.values().stream()
                 .filter(s -> s.isExpired(now, idleTimeoutMinutes))

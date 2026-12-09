@@ -1,0 +1,27 @@
+services:
+  simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smart-card-simulator
+    ports:
+      - "${SIMULATOR_PORT:-8080}:8080"
+    environment:
+      SIMULATOR_SERVICE_TOKEN: "${SIMULATOR_SERVICE_TOKEN:-dev-simulator-secret-token-12345}"
+      SIMULATOR_JWT_SECRET: "${SIMULATOR_JWT_SECRET:-dev-simulator-internal-jwt-secret-32bytes}"
+      SIMULATOR_JWT_REQUIRED: "${SIMULATOR_JWT_REQUIRED:-true}"
+      SIMULATOR_MASTER_KEY: "${SIMULATOR_MASTER_KEY:-ZGV2LXNpbXVsYXRvci1tYXN0ZXIta2V5LTMyYnl0ZXM=}"
+      SIMULATOR_STORAGE_ENABLED: "${SIMULATOR_STORAGE_ENABLED:-true}"
+      SIMULATOR_STORAGE_DIR: /data/cards
+    volumes:
+      - simulator_cards_data:/data/cards
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  simulator_cards_data:

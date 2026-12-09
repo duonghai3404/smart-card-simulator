@@ -46,8 +46,8 @@ public class SimulatorProperties {
 
     public static class SessionConfig {
         private int ttlMinutes = 30;
-        private int idleTimeoutMinutes = 10;
-        private int cleanupIntervalSeconds = 60;
+        private int idleTimeoutMinutes = 1;
+        private int cleanupIntervalSeconds = 15;
         private int maxConcurrentSessions = 100;
 
         public int getTtlMinutes() {
@@ -106,6 +106,9 @@ public class SimulatorProperties {
 
     public static class SecurityConfig {
         private String serviceToken;
+        private String jwtSecret;
+        private boolean jwtRequired = true;
+        private int rateLimitPerSecond = 100;
 
         public String getServiceToken() {
             return serviceToken;
@@ -113,6 +116,30 @@ public class SimulatorProperties {
 
         public void setServiceToken(String serviceToken) {
             this.serviceToken = serviceToken;
+        }
+
+        public String getJwtSecret() {
+            return jwtSecret;
+        }
+
+        public void setJwtSecret(String jwtSecret) {
+            this.jwtSecret = jwtSecret;
+        }
+
+        public boolean isJwtRequired() {
+            return jwtRequired;
+        }
+
+        public void setJwtRequired(boolean jwtRequired) {
+            this.jwtRequired = jwtRequired;
+        }
+
+        public int getRateLimitPerSecond() {
+            return rateLimitPerSecond;
+        }
+
+        public void setRateLimitPerSecond(int rateLimitPerSecond) {
+            this.rateLimitPerSecond = rateLimitPerSecond;
         }
     }
 

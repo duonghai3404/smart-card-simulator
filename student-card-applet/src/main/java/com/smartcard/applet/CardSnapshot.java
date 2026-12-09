@@ -13,12 +13,14 @@ public final class CardSnapshot {
     private final byte[] cardId;
     private final byte[] studentId;
     private final byte[] profileData;
+    private final byte[] photoData;
     private final byte[] transactionCounter;
     private final boolean keyGenerated;
     private final byte[] privateKeyS;
     private final byte[] publicKeyW;
     private final byte[] pinBytes;
     private final byte pinTriesRemaining;
+    private final boolean mustChangePin;
 
     public CardSnapshot(String appletAid,
                         byte cardState,
@@ -31,17 +33,52 @@ public final class CardSnapshot {
                         byte[] publicKeyW,
                         byte[] pinBytes,
                         byte pinTriesRemaining) {
+        this(appletAid, cardState, cardId, studentId, profileData, new byte[0],
+                transactionCounter, keyGenerated, privateKeyS, publicKeyW, pinBytes, pinTriesRemaining, false);
+    }
+
+    public CardSnapshot(String appletAid,
+                        byte cardState,
+                        byte[] cardId,
+                        byte[] studentId,
+                        byte[] profileData,
+                        byte[] photoData,
+                        byte[] transactionCounter,
+                        boolean keyGenerated,
+                        byte[] privateKeyS,
+                        byte[] publicKeyW,
+                        byte[] pinBytes,
+                        byte pinTriesRemaining) {
+        this(appletAid, cardState, cardId, studentId, profileData, photoData,
+                transactionCounter, keyGenerated, privateKeyS, publicKeyW, pinBytes, pinTriesRemaining, false);
+    }
+
+    public CardSnapshot(String appletAid,
+                        byte cardState,
+                        byte[] cardId,
+                        byte[] studentId,
+                        byte[] profileData,
+                        byte[] photoData,
+                        byte[] transactionCounter,
+                        boolean keyGenerated,
+                        byte[] privateKeyS,
+                        byte[] publicKeyW,
+                        byte[] pinBytes,
+                        byte pinTriesRemaining,
+                        boolean mustChangePin) {
         this.appletAid = appletAid;
         this.cardState = cardState;
         this.cardId = copyOrEmpty(cardId);
         this.studentId = copyOrEmpty(studentId);
         this.profileData = copyOrEmpty(profileData);
+        this.photoData = copyOrEmpty(photoData);
         this.transactionCounter = copyOrEmpty(transactionCounter);
         this.keyGenerated = keyGenerated;
         this.privateKeyS = copyOrEmpty(privateKeyS);
         this.publicKeyW = copyOrEmpty(publicKeyW);
         this.pinBytes = copyOrEmpty(pinBytes);
         this.pinTriesRemaining = pinTriesRemaining;
+        this.mustChangePin = mustChangePin;
     }
 
     private static byte[] copyOrEmpty(byte[] src) {
@@ -68,6 +105,10 @@ public final class CardSnapshot {
         return Arrays.copyOf(profileData, profileData.length);
     }
 
+    public byte[] getPhotoData() {
+        return Arrays.copyOf(photoData, photoData.length);
+    }
+
     public byte[] getTransactionCounter() {
         return Arrays.copyOf(transactionCounter, transactionCounter.length);
     }
@@ -92,6 +133,10 @@ public final class CardSnapshot {
         return pinTriesRemaining;
     }
 
+    public boolean isMustChangePin() {
+        return mustChangePin;
+    }
+
     @Override
     public String toString() {
         return "CardSnapshot{appletAid='" + appletAid + '\''
@@ -99,6 +144,7 @@ public final class CardSnapshot {
                 + ", keyGenerated=" + keyGenerated
                 + ", pinTriesRemaining=" + pinTriesRemaining
                 + ", profileBytes=" + profileData.length
+                + ", photoBytes=" + photoData.length
                 + ", privateKey=[REDACTED], pin=[REDACTED]}";
     }
 }

@@ -3,6 +3,7 @@ package com.smartcard.simulator.api.dto;
 import jakarta.validation.constraints.NotBlank;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 public final class SimulatorDtos {
@@ -35,6 +36,31 @@ public final class SimulatorDtos {
             Instant createdAt,
             Instant lastActivityAt,
             Instant expiresAt
+    ) {
+    }
+
+    public record ListSimulatorsResponse(
+            List<SessionStatusResponse> sessions,
+            List<String> savedCardIds
+    ) {
+    }
+
+    public record CardDetailsResponse(
+            String cardId,
+            String appletAid,
+            String cardState,
+            String cardIdHex,
+            String studentId,
+            boolean pinInitialized,
+            int pinTriesRemaining,
+            boolean mustChangePin,
+            boolean keyGenerated,
+            String publicKeyHex,
+            long transactionCounter,
+            int profileBytes,
+            Map<String, String> profile,
+            int photoBytes,
+            String photoBase64
     ) {
     }
 

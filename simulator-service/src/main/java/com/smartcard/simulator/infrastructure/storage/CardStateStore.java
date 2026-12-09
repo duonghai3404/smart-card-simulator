@@ -1,5 +1,6 @@
 package com.smartcard.simulator.infrastructure.storage;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -13,4 +14,8 @@ public interface CardStateStore {
     void save(String cardId, byte[] encryptedSnapshot);
 
     void delete(String cardId);
+
+    default List<String> listCardIds() {
+        return List.of();
+    }
 }

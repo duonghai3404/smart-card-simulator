@@ -22,6 +22,10 @@ import java.util.Base64;
 public class CardSnapshotCrypto {
 
     private static final byte FORMAT_VERSION = 0x01;
+    private static final byte INNER_VERSION_V1 = 0x01;
+    private static final byte INNER_VERSION_V2 = 0x02;
+    private static final byte INNER_VERSION_V3 = 0x03;
+    private static final int MAX_FIELD_BYTES = 65535;
     private static final int IV_LENGTH_BYTES = 12;
     private static final int GCM_TAG_BITS = 128;
 
@@ -107,18 +111,20 @@ public class CardSnapshotCrypto {
     private byte[] serialize(CardSnapshot s) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(baos)) {
-            dos.writeByte(FORMAT_VERSION);
+            dos.writeByte(INNER_VERSION_V3);
             dos.writeUTF(s.getAppletAid() != null ? s.getAppletAid() : "");
             dos.writeByte(s.getCardState());
             writeBytes(dos, s.getCardId());
             writeBytes(dos, s.getStudentId());
             writeBytes(dos, s.getProfileData());
+            writeBytes(dos, s.getPhotoData());
             writeBytes(dos, s.getTransactionCounter());
             dos.writeBoolean(s.isKeyGenerated());
             writeBytes(dos, s.getPrivateKeyS());
             writeBytes(dos, s.getPublicKeyW());
             writeBytes(dos, s.getPinBytes());
             dos.writeByte(s.getPinTriesRemaining());
+            dos.writeBoolean(s.isMustChangePin());
         }
         return baos.toByteArray();
     }
@@ -126,7 +132,7 @@ public class CardSnapshotCrypto {
     private CardSnapshot deserialize(byte[] data) throws IOException {
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data))) {
             byte ver = dis.readByte();
-            if (ver != FORMAT_VERSION) {
+            if (ver != INNER_VERSION_V1 && ver != INNER_VERSION_V2 && ver != INNER_VERSION_V3) {
                 throw new SimulatorException(ErrorCode.SIMULATOR_INTERNAL_ERROR,
                         "Unsupported snapshot inner version: " + ver);
             }
@@ -135,12 +141,14 @@ public class CardSnapshotCrypto {
             byte[] cardId = readBytes(dis);
             byte[] studentId = readBytes(dis);
             byte[] profileData = readBytes(dis);
+            byte[] photoData = ver >= INNER_VERSION_V2 ? readBytes(dis) : new byte[0];
             byte[] transactionCounter = readBytes(dis);
             boolean keyGenerated = dis.readBoolean();
             byte[] privateKeyS = readBytes(dis);
             byte[] publicKeyW = readBytes(dis);
             byte[] pinBytes = readBytes(dis);
             byte pinTriesRemaining = dis.readByte();
+            boolean mustChangePin = ver >= INNER_VERSION_V3 && dis.readBoolean();
 
             return new CardSnapshot(
                     appletAid,
@@ -148,12 +156,14 @@ public class CardSnapshotCrypto {
                     cardId,
                     studentId,
                     profileData,
+                    photoData,
                     transactionCounter,
                     keyGenerated,
                     privateKeyS,
                     publicKeyW,
                     pinBytes,
-                    pinTriesRemaining
+                    pinTriesRemaining,
+                    mustChangePin
             );
         }
     }
@@ -167,7 +177,7 @@ public class CardSnapshotCrypto {
 
     private static byte[] readBytes(DataInputStream dis) throws IOException {
         int len = dis.readInt();
-        if (len < 0 || len > 4096) {
+        if (len < 0 || len > MAX_FIELD_BYTES) {
             throw new IOException("Invalid snapshot byte field length: " + len);
         }
         byte[] buf = new byte[len];

@@ -30,6 +30,10 @@ public final class CardConstants {
 
     public static final byte INS_SET_PROFILE            = (byte) 0x40;
     public static final byte INS_GET_PROFILE            = (byte) 0x41;
+    public static final byte INS_WRITE_PHOTO            = (byte) 0x42;
+    public static final byte INS_READ_PHOTO             = (byte) 0x43;
+    public static final byte INS_GET_PHOTO_INFO         = (byte) 0x44;
+    public static final byte INS_CLEAR_PHOTO            = (byte) 0x45;
 
     public static final byte INS_SIGN_TRANSACTION       = (byte) 0x50;
     public static final byte INS_GET_CARD_CAPABILITIES  = (byte) 0x51;
@@ -62,6 +66,8 @@ public final class CardConstants {
     public static final short SW_PROFILE_NOT_INIT       = (short) 0x9A09;
     public static final short SW_UNSUPPORTED_CRYPTO     = (short) 0x9A0A;
     public static final short SW_CARD_ALREADY_INIT      = (short) 0x9A0B;
+    public static final short SW_PHOTO_NOT_INIT         = (short) 0x9A0C;
+    public static final short SW_PIN_CHANGE_REQUIRED    = (short) 0x9A0D;
 
     // ISO Standard SWs
     public static final short SW_WRONG_LENGTH           = (short) 0x6700;
@@ -79,14 +85,16 @@ public final class CardConstants {
     public static final byte PROTOCOL_VERSION           = (byte) 0x01;
     public static final byte CREDENTIAL_VERSION         = (byte) 0x01;
 
-    public static final byte PIN_MIN_LENGTH             = 4;
-    public static final byte PIN_MAX_LENGTH             = 8;
-    public static final byte PIN_MAX_ATTEMPTS           = 3;
+    public static final byte PIN_MIN_LENGTH             = 6;
+    public static final byte PIN_MAX_LENGTH             = 6;
+    public static final byte PIN_MAX_ATTEMPTS           = 9;
 
     public static final short CARD_ID_LENGTH            = 16;
     public static final short STUDENT_ID_MAX_LENGTH     = 32;
     public static final short PROFILE_MAX_LENGTH        = 1024;
     public static final short PROFILE_CHUNK_SIZE        = 200;
+    public static final short PHOTO_MAX_LENGTH          = 15360; // 15 KB
+    public static final short PHOTO_CHUNK_SIZE          = 250;
 
     public static final short RAW_TRANSACTION_PAYLOAD_LEN = 116;
     public static final short SIGNED_PAYLOAD_LEN         = 120; // 116 + 4 bytes counter
@@ -94,6 +102,18 @@ public final class CardConstants {
     public static final short EC_PUBLIC_KEY_UNCOMPRESSED_LEN = 65; // 04 || X(32) || Y(32)
 
     public static final byte ALG_ECDSA_P256             = (byte) 0x01;
+
+    // -------------------------------------------------------------
+    // CARD CAPABILITIES (GET_CARD_CAPABILITIES 0x51)
+    // -------------------------------------------------------------
+    public static final byte APPLET_VERSION_MAJOR       = (byte) 0x01;
+    public static final byte APPLET_VERSION_MINOR       = (byte) 0x00;
+    public static final short CAP_ECDSA_P256            = (short) 0x0001; // Bit 0
+    public static final short CAP_AES                   = (short) 0x0002; // Bit 1
+    public static final short CAP_SHA256                = (short) 0x0004; // Bit 2
+    public static final short CAP_AES_GCM               = (short) 0x0008; // Bit 3
+    public static final short CAP_TRANSACTION_COUNTER   = (short) 0x0010; // Bit 4
+    public static final short SHORT_APDU_MAX_DATA_LEN   = (short) 255;
 
     // -------------------------------------------------------------
     // STUDENT PROFILE TLV SCHEMA (Version 1)

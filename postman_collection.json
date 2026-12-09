@@ -1,0 +1,858 @@
+{
+  "info": {
+    "name": "Smart Card Simulator — Full Test Suite",
+    "_postman_id": "a7f1c3b2-91e4-4c6e-8d12-100000000001",
+    "description": "Bộ test đầy đủ cho Smart Card Simulator Service (Local & Ngrok): Health, Đồng bộ, Phát hành thẻ (9 bước), Đọc dữ liệu không cần PIN, Thao tác cần PIN (Verify, Sign, Change PIN, Clear Photo), Inspect và Reset/Terminate.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://transport-resolved-uniquely.ngrok-free.dev" },
+    { "key": "serviceToken", "value": "nguyenvannghia" },
+    { "key": "cardId", "value": "card_postman_001" },
+    { "key": "appletAid", "value": "F05353430101" },
+    { "key": "sessionId", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{serviceToken}}", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "0. Health & Sync",
+      "item": [
+        {
+          "name": "0.1 Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200 & status UP', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().status).to.eql('UP');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "url": "{{baseUrl}}/actuator/health"
+          }
+        },
+        {
+          "name": "0.2 List Sessions & Saved Cards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200 & success true', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.success).to.be.true;",
+                  "    pm.expect(json.data.sessions).to.be.an('array');",
+                  "    pm.expect(json.data.savedCardIds).to.be.an('array');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "url": "{{baseUrl}}/api/v1/simulators"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Phát hành thẻ mới (9 bước)",
+      "item": [
+        {
+          "name": "1.1 Create Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201 Created & save sessionId', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.success).to.be.true;",
+                  "    pm.collectionVariables.set('sessionId', json.data.sessionId);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cardId\": \"{{cardId}}\",\n  \"profile\": \"STUDENT_CARD_V1\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators"
+          }
+        },
+        {
+          "name": "1.2 Install Applet (F05353430101)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('APPLET_INSTALLED', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.status).to.eql('APPLET_INSTALLED');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"appletAid\": \"{{appletAid}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/applet/install"
+          }
+        },
+        {
+          "name": "1.3 SELECT Applet (00A40400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"00A4040006{{appletAid}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "1.4 INITIALIZE_CARD (SV001, PIN 1234)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"801000001C010102030405060708090A0B0C0D0E0F100553563030310431323334\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "1.5 GENERATE_KEY_PAIR (ECDSA P-256)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"80300000\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "1.6 GET_PUBLIC_KEY (67 bytes)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000 & 67B public key response', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const data = pm.response.json().data;",
+                  "    pm.expect(data.statusWord).to.eql('9000');",
+                  "    pm.expect(data.data.length).to.eql(134);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"8031000043\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "1.7 VERIFY_PIN (1234)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"80200000050431323334\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "1.8 SET_PROFILE (TLV: SV001, Test)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"804000000E0101055356303031020454657374\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "1.9a WRITE_PHOTO Chunk 1 (CLA=90, offset=0)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"9042000004FFD8FFE0\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "1.9b WRITE_PHOTO Chunk 2 Final (CLA=80, offset=4)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"80420004040010FFD9\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Đọc dữ liệu KHÔNG cần PIN",
+      "item": [
+        {
+          "name": "2.1 Re-SELECT Applet (Reset PIN state)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"00A4040006{{appletAid}}\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "2.2 GET_CARD_INFO (No PIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"8011000000\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "2.3 GET_PROFILE (No PIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000 & TLV matches', function () {",
+                  "    const data = pm.response.json().data;",
+                  "    pm.expect(data.statusWord).to.eql('9000');",
+                  "    pm.expect(data.data).to.eql('0101055356303031020454657374');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"8041000000\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "2.4 GET_PHOTO_INFO (No PIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000 & photoLen = 8 bytes (0008)', function () {",
+                  "    const data = pm.response.json().data;",
+                  "    pm.expect(data.statusWord).to.eql('9000');",
+                  "    pm.expect(data.data).to.eql('0008');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"8044000002\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "2.5 READ_PHOTO (No PIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000 & photo bytes match', function () {",
+                  "    const data = pm.response.json().data;",
+                  "    pm.expect(data.statusWord).to.eql('9000');",
+                  "    pm.expect(data.data).to.eql('FFD8FFE00010FFD9');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"8043000008\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Thao tác CẦN PIN & Negative Tests",
+      "item": [
+        {
+          "name": "3.1 SET_PROFILE without PIN (Expect 6982)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Blocked with 6982 without PIN', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('6982');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"804000000E0101055356303031020454657374\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.2 VERIFY_PIN Wrong 9999 (Expect 63C2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Wrong PIN returns 63C2', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('63C2');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"80200000050439393939\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.3 VERIFY_PIN Correct 1234 (Expect 9000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Correct PIN returns 9000', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"80200000050431323334\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.4 SIGN_TRANSACTION (116B payload)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000 & 69B counter+sig', function () {",
+                  "    const data = pm.response.json().data;",
+                  "    pm.expect(data.statusWord).to.eql('9000');",
+                  "    pm.expect(data.data.length).to.eql(138);",
+                  "    pm.expect(data.data.startsWith('0000000140')).to.be.true;",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command\": \"80500000740111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.5 GET_COUNTER (Expect 00000001)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Counter is 1', function () {",
+                  "    const data = pm.response.json().data;",
+                  "    pm.expect(data.statusWord).to.eql('9000');",
+                  "    pm.expect(data.data).to.eql('00000001');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"8032000004\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.6 CHANGE_PIN (1234 -> 5678)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"802100000A04313233340435363738\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.7 VERIFY_PIN New (5678)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"80200000050435363738\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Inspect & Quản lý vòng đời Session",
+      "item": [
+        {
+          "name": "4.1 Get Session Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Session ACTIVE', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.status).to.eql('ACTIVE');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/status"
+          }
+        },
+        {
+          "name": "4.2 Inspect Card by SessionId",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Card details returned', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const d = pm.response.json().data;",
+                  "    pm.expect(d.studentId).to.eql('SV001');",
+                  "    pm.expect(d.photoBytes).to.eql(8);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/card"
+          }
+        },
+        {
+          "name": "4.3 Inspect Card by CardId (.enc)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Saved card details returned', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.cardId).to.eql(pm.collectionVariables.get('cardId'));",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "url": "{{baseUrl}}/api/v1/simulators/cards/{{cardId}}"
+          }
+        },
+        {
+          "name": "4.4 Reset Card (RESET_CARD)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status APPLET_INSTALLED', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.status).to.eql('APPLET_INSTALLED');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"mode\": \"RESET_CARD\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/reset"
+          }
+        },
+        {
+          "name": "4.5 Recreate Card (RECREATE - xóa .enc)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status READY', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.status).to.eql('READY');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"mode\": \"RECREATE\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/reset"
+          }
+        },
+        {
+          "name": "4.6 Terminate Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status TERMINATED', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.status).to.eql('TERMINATED');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}"
+          }
+        }
+      ]
+    }
+  ]
+}
