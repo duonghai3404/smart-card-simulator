@@ -218,7 +218,7 @@ export interface SimulatorApiResponse<T> {
 
 ### Quy ước TLV Profile (`Version = 0x01`)
 `[0x01] + [Tag(1B) | Length(1B, max 255) | Value(UTF-8)]*` (tổng ≤ `1024B`):
-- `0x01` `studentCode` | `0x02` `fullName` | `0x03` `email` | `0x04` `faculty` | `0x05` `major` | `0x06` `className` | `0x07` `academicYear`
+- `0x01` `studentCode` | `0x02` `fullName` | `0x03` `email` | `0x04` `faculty` | `0x05` `major` | `0x06` `className` | `0x07` `academicYear` | `0x08` `cardSerial` *(tùy chọn, serial thẻ vật lý)*
 
 ---
 

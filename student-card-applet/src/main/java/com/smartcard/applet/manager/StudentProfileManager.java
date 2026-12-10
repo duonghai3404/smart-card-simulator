@@ -211,6 +211,6 @@ public class StudentProfileManager {
 
     private boolean isSupportedProfileTag(byte tag) {
         return tag >= CardConstants.PROFILE_TAG_STUDENT_CODE
-                && tag <= CardConstants.PROFILE_TAG_ACADEMIC_YEAR;
+                && tag <= CardConstants.PROFILE_TAG_CARD_SERIAL;
     }
 }

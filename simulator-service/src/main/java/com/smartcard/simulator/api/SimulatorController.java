@@ -324,6 +324,7 @@ public class SimulatorController {
             case CardConstants.PROFILE_TAG_MAJOR -> "major";
             case CardConstants.PROFILE_TAG_CLASS_NAME -> "className";
             case CardConstants.PROFILE_TAG_ACADEMIC_YEAR -> "academicYear";
+            case CardConstants.PROFILE_TAG_CARD_SERIAL -> "cardSerial";
             default -> String.format("tag_0x%02X", tag & 0xFF);
         };
     }

@@ -126,6 +126,7 @@ public final class CardConstants {
     public static final byte PROFILE_TAG_MAJOR          = (byte) 0x05;
     public static final byte PROFILE_TAG_CLASS_NAME     = (byte) 0x06;
     public static final byte PROFILE_TAG_ACADEMIC_YEAR  = (byte) 0x07;
+    public static final byte PROFILE_TAG_CARD_SERIAL    = (byte) 0x08;
 
     private CardConstants() {
         // Prevent instantiation

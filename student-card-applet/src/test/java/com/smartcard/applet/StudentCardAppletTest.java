@@ -325,6 +325,7 @@ class StudentCardAppletTest {
         writeTlvField(tlvOut, CardConstants.PROFILE_TAG_MAJOR, "M".repeat(120));
         writeTlvField(tlvOut, CardConstants.PROFILE_TAG_CLASS_NAME, "KTPM26-01");
         writeTlvField(tlvOut, CardConstants.PROFILE_TAG_ACADEMIC_YEAR, "2026-2030");
+        writeTlvField(tlvOut, CardConstants.PROFILE_TAG_CARD_SERIAL, "SN20260000000001");
         byte[] largeProfile = tlvOut.toByteArray();
         assertTrue(largeProfile.length > 255, "Expected large profile > 255 bytes");
 
