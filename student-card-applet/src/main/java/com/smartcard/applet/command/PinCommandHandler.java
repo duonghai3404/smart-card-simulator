@@ -18,13 +18,27 @@ public class PinCommandHandler {
 
     public void handleVerifyPin(APDU apdu) {
         context.getCardStateManager().ensureInitialized();
+        byte cardState = context.getCardStateManager().getCardState();
+        if (cardState == CardConstants.STATE_TERMINATED) {
+            ISOException.throwIt(CardConstants.SW_CARD_TERMINATED);
+        }
         if (context.getPinManager().isBlocked()) {
             ISOException.throwIt(CardConstants.SW_AUTH_BLOCKED);
         }
+        if (cardState == CardConstants.STATE_BLOCKED) {
+            ISOException.throwIt(CardConstants.SW_CARD_BLOCKED);
+        }
 
         byte[] buffer = apdu.getBuffer();
-        apdu.setIncomingAndReceive();
+        short bytesRead = apdu.setIncomingAndReceive();
+        if (bytesRead < (short) 1) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
         byte pinLen = buffer[ISO7816.OFFSET_CDATA];
+        short pinLenShort = (short) (pinLen & 0xFF);
+        if (bytesRead < (short) (1 + pinLenShort)) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
 
         if (!context.getPinManager().verifyPin(buffer, (short) (ISO7816.OFFSET_CDATA + 1), pinLen)) {
             byte triesLeft = context.getPinManager().getTriesRemaining();
@@ -47,14 +61,25 @@ public class PinCommandHandler {
         }
 
         byte[] buffer = apdu.getBuffer();
-        apdu.setIncomingAndReceive();
+        short bytesRead = apdu.setIncomingAndReceive();
+        if (bytesRead < (short) 2) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
         short offset = ISO7816.OFFSET_CDATA;
 
         byte oldPinLen = buffer[offset];
+        short oldPinLenShort = (short) (oldPinLen & 0xFF);
+        if (bytesRead < (short) (2 + oldPinLenShort)) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
         short oldPinOffset = (short) (offset + 1);
-        offset = (short) (oldPinOffset + (short) (oldPinLen & 0xFF));
+        offset = (short) (oldPinOffset + oldPinLenShort);
 
         byte newPinLen = buffer[offset];
+        short newPinLenShort = (short) (newPinLen & 0xFF);
+        if (bytesRead < (short) (2 + oldPinLenShort + newPinLenShort)) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
         short newPinOffset = (short) (offset + 1);
 
         context.getPinManager().changePin(

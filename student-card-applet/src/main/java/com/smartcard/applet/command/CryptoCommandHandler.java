@@ -16,7 +16,7 @@ public class CryptoCommandHandler {
     }
 
     public void handleGenerateKeyPair() {
-        context.getCardStateManager().ensureInitialized();
+        context.getCardStateManager().ensureCardAccessible();
         context.getKeyManager().generateKeyPair();
         context.getCardStateManager().markActive();
     }

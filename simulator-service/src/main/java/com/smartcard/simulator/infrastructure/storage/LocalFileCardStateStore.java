@@ -58,12 +58,20 @@ public class LocalFileCardStateStore implements CardStateStore {
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            Path tempFile = target.resolveSibling(target.getFileName() + ".tmp");
-            Files.write(tempFile, encryptedSnapshot);
+            Path tempFile = Files.createTempFile(
+                    parent != null ? parent : target.toAbsolutePath().getParent(),
+                    target.getFileName().toString() + ".",
+                    ".tmp");
             try {
-                Files.move(tempFile, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
+                Files.write(tempFile, encryptedSnapshot);
+                try {
+                    Files.move(tempFile, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException e) {
+                Files.deleteIfExists(tempFile);
+                throw e;
             }
         } catch (IOException e) {
             throw new SimulatorException(ErrorCode.SIMULATOR_INTERNAL_ERROR,

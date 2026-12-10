@@ -85,9 +85,9 @@ public final class CardConstants {
     public static final byte PROTOCOL_VERSION           = (byte) 0x01;
     public static final byte CREDENTIAL_VERSION         = (byte) 0x01;
 
-    public static final byte PIN_MIN_LENGTH             = 6;
-    public static final byte PIN_MAX_LENGTH             = 6;
-    public static final byte PIN_MAX_ATTEMPTS           = 9;
+    public static final byte PIN_MIN_LENGTH             = 4;
+    public static final byte PIN_MAX_LENGTH             = 8;
+    public static final byte PIN_MAX_ATTEMPTS           = 3;
 
     public static final short CARD_ID_LENGTH            = 16;
     public static final short STUDENT_ID_MAX_LENGTH     = 32;

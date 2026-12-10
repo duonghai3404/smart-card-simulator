@@ -21,25 +21,47 @@ public class CardLifecycleHandler {
         context.getCardStateManager().ensureNotInitialized();
 
         byte[] buffer = apdu.getBuffer();
-        apdu.setIncomingAndReceive();
-        short offset = ISO7816.OFFSET_CDATA;
+        short bytesRead = apdu.setIncomingAndReceive();
+        short minHeader = (short) (1 + CardConstants.CARD_ID_LENGTH + 1 + 1);
+        if (bytesRead < minHeader) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
 
-        offset++; // protocolVersion
-        Util.arrayCopy(buffer, offset, context.getCardId(), (short) 0, CardConstants.CARD_ID_LENGTH);
+        short offset = ISO7816.OFFSET_CDATA;
+        byte protocolVersion = buffer[offset];
+        if (protocolVersion != CardConstants.PROTOCOL_VERSION) {
+            ISOException.throwIt(CardConstants.SW_WRONG_DATA);
+        }
+        offset++;
+
+        short cardIdOffset = offset;
         offset = (short) (offset + CardConstants.CARD_ID_LENGTH);
 
         byte studentIdLen = buffer[offset];
+        short studentIdLenShort = (short) (studentIdLen & 0xFF);
         offset++;
-        if ((short) (studentIdLen & 0xFF) > CardConstants.STUDENT_ID_MAX_LENGTH) {
+        if (studentIdLenShort > CardConstants.STUDENT_ID_MAX_LENGTH) {
             ISOException.throwIt(CardConstants.SW_WRONG_DATA);
         }
-        Util.arrayCopy(buffer, offset, context.getStudentId(), (short) 0, (short) (studentIdLen & 0xFF));
-        context.setStudentIdLen(studentIdLen);
-        offset = (short) (offset + (short) (studentIdLen & 0xFF));
+        if (bytesRead < (short) (1 + CardConstants.CARD_ID_LENGTH + 1 + studentIdLenShort + 1)) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
+        short studentIdOffset = offset;
+        offset = (short) (offset + studentIdLenShort);
 
         byte pinLen = buffer[offset];
+        short pinLenShort = (short) (pinLen & 0xFF);
         offset++;
+        if (bytesRead < (short) (1 + CardConstants.CARD_ID_LENGTH + 1 + studentIdLenShort + 1 + pinLenShort)) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
+
+        // Validate and initialize PIN first so cardId/studentId are not corrupted on invalid PIN
         context.getPinManager().initializePin(buffer, offset, pinLen);
+
+        Util.arrayCopy(buffer, cardIdOffset, context.getCardId(), (short) 0, CardConstants.CARD_ID_LENGTH);
+        Util.arrayCopy(buffer, studentIdOffset, context.getStudentId(), (short) 0, studentIdLenShort);
+        context.setStudentIdLen(studentIdLen);
 
         context.getCardStateManager().markInitialized();
     }

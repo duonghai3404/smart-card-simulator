@@ -36,6 +36,7 @@ public class SessionManager {
     private final CardStateStore cardStateStore;
     private final CardSnapshotCrypto snapshotCrypto;
     private final SimulatorMetrics metrics;
+    private final Object sessionCreationLock = new Object();
 
     public SessionManager(SessionRegistry sessionRegistry,
                           JCardSimAdapter jCardSimAdapter,
@@ -62,48 +63,65 @@ public class SessionManager {
     }
 
     public SimulatorSession createSession(String cardId, String profile) {
-        int maxSessions = properties.getSession().getMaxConcurrentSessions();
-        if (sessionRegistry.countActive() >= maxSessions) {
-            metrics.recordSessionCreationFailure();
-            throw new SimulatorException(ErrorCode.SESSION_LIMIT_EXCEEDED,
-                    "Maximum concurrent simulator sessions reached: " + maxSessions);
-        }
-
-        try {
-            String sessionId = "sim_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-            CardSimulator simulator = jCardSimAdapter.createSimulator();
-
+        synchronized (sessionCreationLock) {
             Instant now = Instant.now();
-            Instant expiresAt = now.plusSeconds(properties.getSession().getTtlMinutes() * 60L);
-
-            SimulatorSession session = new SimulatorSession(
-                    sessionId, cardId, profile, simulator, now, expiresAt);
-
-            Optional<byte[]> savedBlob = cardStateStore.load(cardId);
-            if (savedBlob.isPresent()) {
-                CardSnapshot snapshot = snapshotCrypto.decrypt(cardId, savedBlob.get());
-                JCardSimAdapter.InstalledApplet restored = jCardSimAdapter.restoreFromSnapshot(simulator, snapshot);
-                session.setAppletInstance(restored.appletInstance());
-                session.setAppletAid(restored.appletAid());
-                session.setAppletInstalled(true);
-                session.setStatus(SessionStatus.APPLET_INSTALLED);
-                log.info("Restored virtual card snapshot for cardId={}, sessionId={}, appletAid={}",
-                        cardId, sessionId, restored.appletAid());
+            int idleTimeout = properties.getSession().getIdleTimeoutMinutes();
+            if (cardId != null && !cardId.isBlank()) {
+                for (SimulatorSession existing : sessionRegistry.findAll()) {
+                    if (cardId.equals(existing.getCardId())) {
+                        if (existing.isExpired(now, idleTimeout)) {
+                            sessionRegistry.remove(existing.getSessionId());
+                        } else {
+                            metrics.recordSessionCreationFailure();
+                            throw new SimulatorException(ErrorCode.SESSION_BUSY,
+                                    "An active simulator session already exists for cardId: " + cardId);
+                        }
+                    }
+                }
             }
 
-            sessionRegistry.save(session);
-            metrics.recordSessionCreated();
+            int maxSessions = properties.getSession().getMaxConcurrentSessions();
+            if (sessionRegistry.countActive() >= maxSessions) {
+                metrics.recordSessionCreationFailure();
+                throw new SimulatorException(ErrorCode.SESSION_LIMIT_EXCEEDED,
+                        "Maximum concurrent simulator sessions reached: " + maxSessions);
+            }
 
-            log.info("Created simulator sessionId={}, cardId={}, profile={}", sessionId, cardId, profile);
-            return session;
-        } catch (SimulatorException e) {
-            metrics.recordSessionCreationFailure();
-            metrics.recordSimulatorError();
-            throw e;
-        } catch (RuntimeException e) {
-            metrics.recordSessionCreationFailure();
-            metrics.recordSimulatorError();
-            throw e;
+            try {
+                String sessionId = "sim_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+                CardSimulator simulator = jCardSimAdapter.createSimulator();
+
+                Instant expiresAt = now.plusSeconds(properties.getSession().getTtlMinutes() * 60L);
+
+                SimulatorSession session = new SimulatorSession(
+                        sessionId, cardId, profile, simulator, now, expiresAt);
+
+                Optional<byte[]> savedBlob = cardStateStore.load(cardId);
+                if (savedBlob.isPresent()) {
+                    CardSnapshot snapshot = snapshotCrypto.decrypt(cardId, savedBlob.get());
+                    JCardSimAdapter.InstalledApplet restored = jCardSimAdapter.restoreFromSnapshot(simulator, snapshot);
+                    session.setAppletInstance(restored.appletInstance());
+                    session.setAppletAid(restored.appletAid());
+                    session.setAppletInstalled(true);
+                    session.setStatus(SessionStatus.APPLET_INSTALLED);
+                    log.info("Restored virtual card snapshot for cardId={}, sessionId={}, appletAid={}",
+                            cardId, sessionId, restored.appletAid());
+                }
+
+                sessionRegistry.save(session);
+                metrics.recordSessionCreated();
+
+                log.info("Created simulator sessionId={}, cardId={}, profile={}", sessionId, cardId, profile);
+                return session;
+            } catch (SimulatorException e) {
+                metrics.recordSessionCreationFailure();
+                metrics.recordSimulatorError();
+                throw e;
+            } catch (RuntimeException e) {
+                metrics.recordSessionCreationFailure();
+                metrics.recordSimulatorError();
+                throw e;
+            }
         }
     }
 

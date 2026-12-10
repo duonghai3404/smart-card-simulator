@@ -109,7 +109,8 @@ public class StudentProfileManager {
     public void writePhotoChunk(byte[] buffer, short offset, short bytesRead) {
         if (offset < (short) 0
                 || bytesRead <= (short) 0
-                || (short) (offset + bytesRead) > CardConstants.PHOTO_MAX_LENGTH) {
+                || offset > CardConstants.PHOTO_MAX_LENGTH
+                || bytesRead > (short) (CardConstants.PHOTO_MAX_LENGTH - offset)) {
             ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
         }
 
@@ -148,6 +149,7 @@ public class StudentProfileManager {
     }
 
     public void clearPhoto() {
+        Util.arrayFillNonAtomic(photoData, (short) 0, CardConstants.PHOTO_MAX_LENGTH, (byte) 0);
         photoLen = (short) 0;
     }
 
