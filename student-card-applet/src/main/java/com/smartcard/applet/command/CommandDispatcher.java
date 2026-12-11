@@ -83,6 +83,9 @@ public class CommandDispatcher {
             case CardConstants.INS_SIGN_TRANSACTION:
                 cryptoHandler.handleSignTransaction(apdu);
                 break;
+            case CardConstants.INS_AUTHENTICATE_CARD:
+                cryptoHandler.handleAuthenticateCard(apdu);
+                break;
             case CardConstants.INS_SET_PROFILE:
                 profileHandler.handleSetProfile(apdu);
                 break;

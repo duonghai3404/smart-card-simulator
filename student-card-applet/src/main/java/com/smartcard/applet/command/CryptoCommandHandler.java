@@ -53,4 +53,20 @@ public class CryptoCommandHandler {
         // One-shot PIN: require fresh VERIFY_PIN for each subsequent transaction signature
         context.getPinManager().reset();
     }
+
+    /**
+     * AUTHENTICATE_CARD (80 52 00 00 20 <32B challenge> 00):
+     * PIN-less tap-to-authenticate for classroom attendance / access control.
+     * Requires card state ACTIVE; signs ("SSC:AUTH:V1" || cardId(16B) || challenge(32B) || counter(4B))
+     * with the card's ECDSA P-256 private key and increments the monotonic counter.
+     */
+    public void handleAuthenticateCard(APDU apdu) {
+        context.getCardStateManager().ensureReadyToSign();
+
+        byte[] buffer = apdu.getBuffer();
+        short bytesRead = apdu.setIncomingAndReceive();
+        short responseLen = context.getSignatureManager().authenticateCard(
+                buffer, bytesRead, context.getCardId(), context.getKeyManager(), context.getCounterManager());
+        apdu.setOutgoingAndSend((short) 0, responseLen);
+    }
 }

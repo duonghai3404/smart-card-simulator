@@ -37,6 +37,7 @@ public final class CardConstants {
 
     public static final byte INS_SIGN_TRANSACTION       = (byte) 0x50;
     public static final byte INS_GET_CARD_CAPABILITIES  = (byte) 0x51;
+    public static final byte INS_AUTHENTICATE_CARD      = (byte) 0x52;
 
     public static final byte INS_BLOCK_CARD             = (byte) 0x60;
     public static final byte INS_UNBLOCK_CARD           = (byte) 0x61;
@@ -98,6 +99,7 @@ public final class CardConstants {
 
     public static final short RAW_TRANSACTION_PAYLOAD_LEN = 116;
     public static final short SIGNED_PAYLOAD_LEN         = 120; // 116 + 4 bytes counter
+    public static final short AUTH_CHALLENGE_LEN         = 32;  // 32-byte challenge for tap-to-check-in
     public static final short RAW_SIGNATURE_LEN          = 64;  // R (32) + S (32)
     public static final short EC_PUBLIC_KEY_UNCOMPRESSED_LEN = 65; // 04 || X(32) || Y(32)
 

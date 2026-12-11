@@ -343,7 +343,8 @@ public class SessionManager {
                 || ins == CardConstants.INS_BLOCK_CARD
                 || ins == CardConstants.INS_UNBLOCK_CARD
                 || ins == CardConstants.INS_TERMINATE_CARD
-                || ins == CardConstants.INS_SIGN_TRANSACTION;
+                || ins == CardConstants.INS_SIGN_TRANSACTION
+                || ins == CardConstants.INS_AUTHENTICATE_CARD;
     }
 
     private void acquireLock(SimulatorSession session) {

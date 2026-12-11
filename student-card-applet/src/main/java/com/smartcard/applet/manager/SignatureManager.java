@@ -14,6 +14,12 @@ import javacard.security.Signature;
 public class SignatureManager {
 
     private static final short TRANSIENT_BUF_LEN = (short) 256;
+    // Domain separation prefix "SSC:AUTH:V1" (11 bytes ASCII) prevents cross-protocol replay with SIGN_TRANSACTION
+    private static final byte[] AUTH_DOMAIN_PREFIX = {
+            (byte) 'S', (byte) 'S', (byte) 'C', (byte) ':',
+            (byte) 'A', (byte) 'U', (byte) 'T', (byte) 'H',
+            (byte) ':', (byte) 'V', (byte) '1'
+    };
 
     private final byte[] transientBuffer;
     private Signature signer;
@@ -53,6 +59,47 @@ public class SignatureManager {
         counterManager.copyTo(apduBuffer, (short) 0);
         apduBuffer[(short) 4] = (byte) CardConstants.RAW_SIGNATURE_LEN;
         derToRaw(transientBuffer, (short) 120, derLen, apduBuffer, (short) 5);
+
+        return (short) (4 + 1 + CardConstants.RAW_SIGNATURE_LEN);
+    }
+
+    /**
+     * Signs an authentication challenge without requiring PIN (for attendance / access control).
+     * Signed message (63 bytes): "SSC:AUTH:V1"(11B) || cardId(16B) || challenge(32B) || counter(4B).
+     * Response (69 bytes): counter(4B) || 0x40(1B) || raw R||S (64B).
+     */
+    public short authenticateCard(byte[] apduBuffer, short bytesRead, byte[] cardId,
+                                  KeyManager keyManager, CounterManager counterManager) {
+        if (!keyManager.isKeyGenerated() || signer == null) {
+            ISOException.throwIt(CardConstants.SW_KEY_PAIR_NOT_INIT);
+        }
+        if (bytesRead != CardConstants.AUTH_CHALLENGE_LEN) {
+            ISOException.throwIt(CardConstants.SW_INVALID_TRANSACTION_PAYLOAD);
+        }
+
+        counterManager.increment();
+
+        short offset = (short) 0;
+        short prefixLen = (short) AUTH_DOMAIN_PREFIX.length;
+        Util.arrayCopy(AUTH_DOMAIN_PREFIX, (short) 0, transientBuffer, offset, prefixLen);
+        offset = (short) (offset + prefixLen);
+
+        Util.arrayCopy(cardId, (short) 0, transientBuffer, offset, CardConstants.CARD_ID_LENGTH);
+        offset = (short) (offset + CardConstants.CARD_ID_LENGTH);
+
+        Util.arrayCopy(apduBuffer, ISO7816.OFFSET_CDATA, transientBuffer, offset, CardConstants.AUTH_CHALLENGE_LEN);
+        offset = (short) (offset + CardConstants.AUTH_CHALLENGE_LEN);
+
+        counterManager.copyTo(transientBuffer, offset);
+        short signedLen = (short) (offset + (short) 4); // 11 + 16 + 32 + 4 = 63 bytes
+
+        signer.init(keyManager.getPrivateKey(), Signature.MODE_SIGN);
+        short derLen = signer.sign(transientBuffer, (short) 0, signedLen,
+                transientBuffer, signedLen);
+
+        counterManager.copyTo(apduBuffer, (short) 0);
+        apduBuffer[(short) 4] = (byte) CardConstants.RAW_SIGNATURE_LEN;
+        derToRaw(transientBuffer, signedLen, derLen, apduBuffer, (short) 5);
 
         return (short) (4 + 1 + CardConstants.RAW_SIGNATURE_LEN);
     }
