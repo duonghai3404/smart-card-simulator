@@ -86,6 +86,35 @@ public class PinCommandHandler {
                 buffer, oldPinOffset, oldPinLen, newPinOffset, newPinLen, context.getCardStateManager());
     }
 
+    /**
+     * Admin-authorized PIN reset (INS = 0x23):
+     * Data = [newPinLen (1B)][newPin ASCII digits (4..8B)].
+     * Resets PIN, unblocks PIN/card if BLOCKED, and sets mustChangePin = true.
+     */
+    public void handleResetPin(APDU apdu) {
+        context.getCardStateManager().ensureInitialized();
+        byte cardState = context.getCardStateManager().getCardState();
+        if (cardState == CardConstants.STATE_TERMINATED) {
+            ISOException.throwIt(CardConstants.SW_CARD_TERMINATED);
+        }
+
+        byte[] buffer = apdu.getBuffer();
+        short bytesRead = apdu.setIncomingAndReceive();
+        if (bytesRead < (short) 1) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
+        byte pinLen = buffer[ISO7816.OFFSET_CDATA];
+        short pinLenShort = (short) (pinLen & 0xFF);
+        if (bytesRead < (short) (1 + pinLenShort)) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
+
+        context.getPinManager().adminResetPin(buffer, (short) (ISO7816.OFFSET_CDATA + 1), pinLen);
+        if (cardState == CardConstants.STATE_BLOCKED) {
+            context.getCardStateManager().unblockCard(context.getKeyManager().isKeyGenerated());
+        }
+    }
+
     public void handleGetPinStatus(APDU apdu) {
         byte[] buffer = apdu.getBuffer();
         buffer[(short) 0] = !context.getCardStateManager().isUninitialized() ? (byte) 1 : (byte) 0;

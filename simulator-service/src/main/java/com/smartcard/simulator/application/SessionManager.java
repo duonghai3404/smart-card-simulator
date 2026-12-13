@@ -328,7 +328,9 @@ public class SessionManager {
         byte cla = (byte) Integer.parseInt(normalizedCommandHex.substring(0, 2), 16);
         byte ins = (byte) Integer.parseInt(normalizedCommandHex.substring(2, 4), 16);
 
-        if (ins == CardConstants.INS_VERIFY_PIN || ins == CardConstants.INS_CHANGE_PIN) {
+        if (ins == CardConstants.INS_VERIFY_PIN
+                || ins == CardConstants.INS_CHANGE_PIN
+                || ins == CardConstants.INS_RESET_PIN) {
             return true;
         }
         if (!"9000".equals(statusWord)) {

@@ -23,6 +23,7 @@ public final class CardConstants {
     public static final byte INS_VERIFY_PIN             = (byte) 0x20;
     public static final byte INS_CHANGE_PIN             = (byte) 0x21;
     public static final byte INS_GET_PIN_STATUS         = (byte) 0x22;
+    public static final byte INS_RESET_PIN              = (byte) 0x23;
 
     public static final byte INS_GENERATE_KEY_PAIR      = (byte) 0x30;
     public static final byte INS_GET_PUBLIC_KEY         = (byte) 0x31;

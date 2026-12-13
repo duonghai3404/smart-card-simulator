@@ -127,6 +127,19 @@ public class PinManager {
         pin.resetAndUnblock();
     }
 
+    /**
+     * Admin-authorized PIN reset (e.g. forgotten PIN): updates PIN to a temporary/default
+     * numeric PIN, unblocks retry counter, and forces mustChangePin = true on next use.
+     */
+    public void adminResetPin(byte[] buffer, short offset, byte pinLen) {
+        validateNumericPin(buffer, offset, pinLen);
+        pin.update(buffer, offset, pinLen);
+        pin.resetAndUnblock();
+        Util.arrayCopy(buffer, offset, pinSnapshotBytes, (short) 0, pinLen);
+        pinSnapshotLen = pinLen;
+        mustChangePin = true;
+    }
+
     public byte[] exportPinBytes() {
         byte[] copy = new byte[(short) (pinSnapshotLen & 0xFF)];
         if (copy.length > 0) {
