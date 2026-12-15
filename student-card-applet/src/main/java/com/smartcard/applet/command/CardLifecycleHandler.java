@@ -83,6 +83,9 @@ public class CardLifecycleHandler {
         if (context.getSignatureManager().isSignerAvailable()) {
             caps = (short) (caps | CardConstants.CAP_ECDSA_P256 | CardConstants.CAP_SHA256);
         }
+        if (context.getSignatureManager().isRsaSignerAvailable()) {
+            caps = (short) (caps | CardConstants.CAP_RSA_AUTH);
+        }
         if (context.getCryptoManager().isAesAvailable()) {
             caps = (short) (caps | CardConstants.CAP_AES);
         }

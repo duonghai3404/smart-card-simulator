@@ -27,6 +27,9 @@ public final class CardConstants {
     public static final byte INS_GENERATE_KEY_PAIR      = (byte) 0x30;
     public static final byte INS_GET_PUBLIC_KEY         = (byte) 0x31;
     public static final byte INS_GET_TRANSACTION_COUNTER= (byte) 0x32;
+    public static final byte INS_GET_RSA_PUBLIC_KEY     = (byte) 0x33;
+    public static final byte INS_AUTHENTICATE_CARD      = (byte) 0x34;
+    public static final byte INS_GENERATE_RSA_KEY_PAIR  = (byte) 0x35;
 
     public static final byte INS_SET_PROFILE            = (byte) 0x40;
     public static final byte INS_GET_PROFILE            = (byte) 0x41;
@@ -68,6 +71,8 @@ public final class CardConstants {
     public static final short SW_CARD_ALREADY_INIT      = (short) 0x9A0B;
     public static final short SW_PHOTO_NOT_INIT         = (short) 0x9A0C;
     public static final short SW_PIN_CHANGE_REQUIRED    = (short) 0x9A0D;
+    public static final short SW_RSA_KEY_NOT_INIT       = (short) 0x9A0E;
+    public static final short SW_RSA_KEY_ALREADY_INIT   = (short) 0x9A0F;
 
     // ISO Standard SWs
     public static final short SW_WRONG_LENGTH           = (short) 0x6700;
@@ -101,7 +106,17 @@ public final class CardConstants {
     public static final short RAW_SIGNATURE_LEN          = 64;  // R (32) + S (32)
     public static final short EC_PUBLIC_KEY_UNCOMPRESSED_LEN = 65; // 04 || X(32) || Y(32)
 
+    // RSA card authentication (INS 0x33/0x34/0x35). jCardSim supports RSA-1024 only;
+    // production hardware cards would use RSA-2048+.
+    public static final short RSA_KEY_SIZE_BITS          = 1024;
+    public static final short RSA_MODULUS_LEN            = 128; // 1024 bits
+    public static final short RSA_SIGNATURE_LEN          = 128; // PKCS#1 v1.5 signature size
+    public static final int RSA_PUBLIC_EXPONENT        = 65537;
+    public static final short AUTH_CHALLENGE_MIN_LEN     = 16;
+    public static final short AUTH_CHALLENGE_MAX_LEN     = 200;
+
     public static final byte ALG_ECDSA_P256             = (byte) 0x01;
+    public static final byte ALG_RSA                    = (byte) 0x02;
 
     // -------------------------------------------------------------
     // CARD CAPABILITIES (GET_CARD_CAPABILITIES 0x51)
@@ -113,6 +128,7 @@ public final class CardConstants {
     public static final short CAP_SHA256                = (short) 0x0004; // Bit 2
     public static final short CAP_AES_GCM               = (short) 0x0008; // Bit 3
     public static final short CAP_TRANSACTION_COUNTER   = (short) 0x0010; // Bit 4
+    public static final short CAP_RSA_AUTH              = (short) 0x0020; // Bit 5 (RSA-1024-SHA256 card authentication)
     public static final short SHORT_APDU_MAX_DATA_LEN   = (short) 255;
 
     // -------------------------------------------------------------

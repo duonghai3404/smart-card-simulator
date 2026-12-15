@@ -321,6 +321,7 @@ public class SessionManager {
         }
         return ins == CardConstants.INS_INITIALIZE_CARD
                 || ins == CardConstants.INS_GENERATE_KEY_PAIR
+                || ins == CardConstants.INS_GENERATE_RSA_KEY_PAIR
                 || ins == CardConstants.INS_CLEAR_PHOTO
                 || ins == CardConstants.INS_BLOCK_CARD
                 || ins == CardConstants.INS_UNBLOCK_CARD

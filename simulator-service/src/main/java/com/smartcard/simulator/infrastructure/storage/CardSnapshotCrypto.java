@@ -25,6 +25,7 @@ public class CardSnapshotCrypto {
     private static final byte INNER_VERSION_V1 = 0x01;
     private static final byte INNER_VERSION_V2 = 0x02;
     private static final byte INNER_VERSION_V3 = 0x03;
+    private static final byte INNER_VERSION_V4 = 0x04;
     private static final int MAX_FIELD_BYTES = 65535;
     private static final int IV_LENGTH_BYTES = 12;
     private static final int GCM_TAG_BITS = 128;
@@ -111,7 +112,7 @@ public class CardSnapshotCrypto {
     private byte[] serialize(CardSnapshot s) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(baos)) {
-            dos.writeByte(INNER_VERSION_V3);
+            dos.writeByte(INNER_VERSION_V4);
             dos.writeUTF(s.getAppletAid() != null ? s.getAppletAid() : "");
             dos.writeByte(s.getCardState());
             writeBytes(dos, s.getCardId());
@@ -125,6 +126,10 @@ public class CardSnapshotCrypto {
             writeBytes(dos, s.getPinBytes());
             dos.writeByte(s.getPinTriesRemaining());
             dos.writeBoolean(s.isMustChangePin());
+            dos.writeBoolean(s.isRsaKeyGenerated());
+            writeBytes(dos, s.getRsaPrivateKeyExponent());
+            writeBytes(dos, s.getRsaModulus());
+            writeBytes(dos, s.getRsaPublicExponent());
         }
         return baos.toByteArray();
     }
@@ -132,7 +137,8 @@ public class CardSnapshotCrypto {
     private CardSnapshot deserialize(byte[] data) throws IOException {
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data))) {
             byte ver = dis.readByte();
-            if (ver != INNER_VERSION_V1 && ver != INNER_VERSION_V2 && ver != INNER_VERSION_V3) {
+            if (ver != INNER_VERSION_V1 && ver != INNER_VERSION_V2 && ver != INNER_VERSION_V3
+                    && ver != INNER_VERSION_V4) {
                 throw new SimulatorException(ErrorCode.SIMULATOR_INTERNAL_ERROR,
                         "Unsupported snapshot inner version: " + ver);
             }
@@ -149,6 +155,10 @@ public class CardSnapshotCrypto {
             byte[] pinBytes = readBytes(dis);
             byte pinTriesRemaining = dis.readByte();
             boolean mustChangePin = ver >= INNER_VERSION_V3 && dis.readBoolean();
+            boolean rsaKeyGenerated = ver >= INNER_VERSION_V4 && dis.readBoolean();
+            byte[] rsaPrivateKeyExponent = ver >= INNER_VERSION_V4 ? readBytes(dis) : new byte[0];
+            byte[] rsaModulus = ver >= INNER_VERSION_V4 ? readBytes(dis) : new byte[0];
+            byte[] rsaPublicExponent = ver >= INNER_VERSION_V4 ? readBytes(dis) : new byte[0];
 
             return new CardSnapshot(
                     appletAid,
@@ -163,7 +173,11 @@ public class CardSnapshotCrypto {
                     publicKeyW,
                     pinBytes,
                     pinTriesRemaining,
-                    mustChangePin
+                    mustChangePin,
+                    rsaKeyGenerated,
+                    rsaPrivateKeyExponent,
+                    rsaModulus,
+                    rsaPublicExponent
             );
         }
     }

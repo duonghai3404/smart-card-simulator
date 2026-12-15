@@ -1,6 +1,7 @@
 param(
     [int]$Port = 8081,
-    [string]$Token = ""
+    [string]$Token = "",
+    [switch]$Quiet
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,7 +14,9 @@ if ([string]::IsNullOrWhiteSpace($Token)) {
     $Token = ([System.BitConverter]::ToString($Bytes) -replace "-", "").ToLowerInvariant()
 }
 $env:SIMULATOR_SERVICE_TOKEN = $Token
-Write-Host "SIMULATOR_SERVICE_TOKEN (phien hien tai): $Token" -ForegroundColor Yellow
+if (-not $Quiet) {
+    Write-Host "SIMULATOR_SERVICE_TOKEN (phien hien tai): $Token" -ForegroundColor Yellow
+}
 
 # Tim mvn / mvn.cmd
 $MvnCmd = (Get-Command mvn -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)

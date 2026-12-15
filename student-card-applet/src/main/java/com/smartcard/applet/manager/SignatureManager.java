@@ -17,6 +17,7 @@ public class SignatureManager {
 
     private final byte[] transientBuffer;
     private Signature signer;
+    private Signature rsaSigner;
 
     public SignatureManager() {
         this.transientBuffer = JCSystem.makeTransientByteArray(TRANSIENT_BUF_LEN, JCSystem.CLEAR_ON_DESELECT);
@@ -25,10 +26,35 @@ public class SignatureManager {
         } catch (CryptoException e) {
             this.signer = null;
         }
+        try {
+            this.rsaSigner = Signature.getInstance(Signature.ALG_RSA_SHA_256_PKCS1, false);
+        } catch (CryptoException e) {
+            this.rsaSigner = null;
+        }
     }
 
     public boolean isSignerAvailable() {
         return signer != null;
+    }
+
+    public boolean isRsaSignerAvailable() {
+        return rsaSigner != null;
+    }
+
+    /**
+     * Signs an arbitrary challenge with the card RSA key (SHA-256 with RSA, PKCS#1 v1.5).
+     * Used by AUTHENTICATE_CARD (INS 0x34) for card authentication.
+     * The challenge is first copied to the transient buffer so the signature can safely
+     * overwrite the APDU buffer from offset 0. Returns signature length (128 for RSA-1024).
+     */
+    public short signRsaChallenge(KeyManager keyManager, byte[] data, short dataOff, short dataLen,
+                                  byte[] out, short outOff) {
+        if (!keyManager.isRsaKeyGenerated() || rsaSigner == null) {
+            ISOException.throwIt(CardConstants.SW_RSA_KEY_NOT_INIT);
+        }
+        Util.arrayCopy(data, dataOff, transientBuffer, (short) 0, dataLen);
+        rsaSigner.init(keyManager.getRsaPrivateKey(), Signature.MODE_SIGN);
+        return rsaSigner.sign(transientBuffer, (short) 0, dataLen, out, outOff);
     }
 
     public short signTransaction(byte[] apduBuffer, short bytesRead,

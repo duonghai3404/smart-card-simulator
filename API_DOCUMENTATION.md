@@ -25,8 +25,8 @@ Mọi request gọi vào `/api/v1/simulators/**` và `/actuator/metrics/**` đ�
 ### 1.2. Bảng phân quyền theo Scope (`X-Internal-Token`)
 | Scope | API / Lệnh APDU được phép |
 | :--- | :--- |
-| `card:use` | `POST /api/v1/simulators`, `GET /{id}/status`, `DELETE /{id}`, `POST /{id}/reset` (`RESET_CARD`), và các APDU thường (`SELECT`, `0x11`, `0x12`, `0x20`, `0x21`, `0x22`, `0x31`, `0x32`, `0x40`–`0x45`, `0x50`, `0x51`). |
-| `card:provision` | `POST /{id}/applet/install`, APDU `INITIALIZE_CARD` (`0x10`), `GENERATE_KEY_PAIR` (`0x30`). |
+| `card:use` | `POST /api/v1/simulators`, `GET /{id}/status`, `DELETE /{id}`, `POST /{id}/reset` (`RESET_CARD`), và các APDU thường (`SELECT`, `0x11`, `0x12`, `0x20`, `0x21`, `0x22`, `0x31`, `0x32`, `0x33`, `0x34`, `0x40`–`0x45`, `0x50`, `0x51`). |
+| `card:provision` | `POST /{id}/applet/install`, APDU `INITIALIZE_CARD` (`0x10`), `GENERATE_KEY_PAIR` (`0x30`), `GENERATE_RSA_KEY_PAIR` (`0x35`). |
 | `card:admin` | `POST /{id}/reset` (`RECREATE`), APDU `BLOCK_CARD` (`0x60`), `UNBLOCK_CARD` (`0x61` — cả `P1=00` và `P1=01`), `TERMINATE_CARD` (`0x62`). |
 | `system:read` | `GET /api/v1/simulators`, `GET /{id}/card`, `GET /cards/{cardId}`, `GET /actuator/metrics/**`. |
 
@@ -187,10 +187,12 @@ export interface SimulatorApiResponse<T> {
 | `9A0B` | `SW_CARD_ALREADY_INIT` | Thẻ đã `INITIALIZE_CARD` trước đó. |
 | `9A0C` | `SW_PHOTO_NOT_INIT` | Thẻ chưa có dữ liệu ảnh. |
 | `9A0D` | `SW_PIN_CHANGE_REQUIRED` | Bắt buộc đổi PIN mặc định lần đầu (`CHANGE_PIN`) trước khi ký giao dịch (`SIGN_TRANSACTION`). |
+| `9A0E` | `SW_RSA_KEY_NOT_INIT` | Thẻ chưa có cặp khóa RSA (chưa `GENERATE_RSA_KEY_PAIR`). |
+| `9A0F` | `SW_RSA_KEY_ALREADY_INIT` | Cặp khóa RSA đã được sinh trước đó (mỗi thẻ chỉ sinh 1 lần). |
 
 ---
 
-## 4. Đặc tả 21 lệnh APDU (`StudentCardApplet`)
+## 4. Đặc tả 24 lệnh APDU (`StudentCardApplet`)
 
 | Nhóm | Tên lệnh | CLA INS P1 P2 | Scope | Cần PIN | `Data` gửi vào | `Data` trả về (+ `9000`) |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
@@ -198,13 +200,16 @@ export interface SimulatorApiResponse<T> {
 | **Card** | `INITIALIZE_CARD` | `80 10 00 00` | `card:provision` | Không | `01(1B)+cardId(16B)+stuLen(1B)+stuId(≤32B)+06(1B)+pin(6 digits)` | *(Rỗng)* |
 | **Card** | `GET_CARD_INFO` | `80 11 00 00` | `card:use` | Không | *(Le=`00`)* | `01(1B)+state(1B)+cardId(16B)+stuLen(1B)+stuId+01(1B)` |
 | **Card** | `GET_CARD_STATUS` | `80 12 00 00` | `card:use` | Không | *(Le=`06`)* | `state(1B)+pinBlocked(1B)+attempts(1B)+validated(1B)+keyInit(1B)+profileInit(1B)` |
-| **Card** | `GET_CARD_CAPABILITIES` | `80 51 00 00` | `card:use` | Không | *(Le=`09`)* | `proto(1B)+ver(2B)+caps(2B: bit0=ECDSA, bit1=AES, bit2=SHA256, bit4=Counter)+maxCmd(2B)+maxResp(2B)` |
+| **Card** | `GET_CARD_CAPABILITIES` | `80 51 00 00` | `card:use` | Không | *(Le=`09`)* | `proto(1B)+ver(2B)+caps(2B: bit0=ECDSA, bit1=AES, bit2=SHA256, bit4=Counter, bit5=RSA-auth)+maxCmd(2B)+maxResp(2B)` |
 | **PIN** | `VERIFY_PIN` | `80 20 00 00` | `card:use` | — | `06(1B)+pin(6 digits)` | *(Rỗng)* |
 | **PIN** | `CHANGE_PIN` | `80 21 00 00` | `card:use` | PIN cũ | `oldLen(1B)+oldPin+newLen(1B)+newPin` | *(Rỗng)* |
 | **PIN** | `GET_PIN_STATUS` | `80 22 00 00` | `card:use` | Không | *(Le=`05`)* | `pinInit(1B)+validated(1B)+attempts(1B)+blocked(1B)+mustChangePin(1B)` |
 | **Crypto** | `GENERATE_KEY_PAIR` | `80 30 00 00` | `card:provision` | Không | *(Rỗng)* | *(Rỗng)* |
 | **Crypto** | `GET_PUBLIC_KEY` | `80 31 00 00` | `card:use` | Không | *(Le=`43`)* | `01(1B)+41(1B)+04\|\|X(32B)\|\|Y(32B)` (`67B`) |
 | **Crypto** | `GET_COUNTER` | `80 32 00 00` | `card:use` | Không | *(Le=`04`)* | `counter(4B unsigned big-endian)` |
+| **Crypto (RSA auth)** | `GENERATE_RSA_KEY_PAIR` | `80 35 00 00` | `card:provision` | Không | *(Rỗng)* | *(Rỗng)* — sinh 1 lần/thẻ, gọi trong provisioning sau `GENERATE_KEY_PAIR` |
+| **Crypto (RSA auth)** | `GET_RSA_PUBLIC_KEY` | `80 33 00 00` | `card:use` | Không | *(Le=`85`)* | `02(1B)+80(1B)+N(128B)+E(3B=65537)` (`133B`) — BE lưu modulus để verify |
+| **Auth (RSA)** | `AUTHENTICATE_CARD` | `80 34 00 00` | `card:use` | Không | `challenge(16–200B, đề xuất 48B = 32B random + 16B cardId)` | `signature(128B)` — RSA-1024 SHA-256 PKCS#1 v1.5 trên challenge; BE verify bằng modulus đã lưu |
 | **Profile** | `SET_PROFILE` | `90/80 40 00 00` | `card:use` | **Có** | `01(1B)+[tag(1B)+len(1B)+UTF8]*` (`≤1024B`, chunk `≤200B`; thẻ tự mã hóa AES) | *(Rỗng)* |
 | **Profile** | `GET_PROFILE` | `80 41 P1 P2` | `card:use` | Không | *(`P1P2`=offset, Le=`C8`/`00`; thẻ tự giải mã AES)* | Tối đa `200B`/lần |
 | **Photo** | `WRITE_PHOTO` | `90/80 42 P1 P2` | `card:use` | **Có** | Chunk JPEG tại offset `P1P2` (`≤15360B`, chunk `≤250B`, `0000` reset ảnh cũ) | *(Rỗng)* |

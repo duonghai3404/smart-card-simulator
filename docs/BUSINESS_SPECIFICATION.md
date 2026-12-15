@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 | :--- | :--- |
-| **Phiên bản** | `0.1-draft` (để review & chỉnh sửa) |
+| **Phiên bản** | `1.0` (đã đồng bộ với code Applet/Simulator hiện tại — 2026-12) |
 | **Đối tượng đọc** | Backend (BE), Admin Web (FE), Mobile App (Flutter), QA |
 | **Nguồn tổng hợp** | 4 tài liệu thiết kế trên Drive (System Design v1, Simulator Service, Java Card, Security), tài liệu "Tổng quan nghiệp vụ thẻ thông minh", và code thực tế của `student-card-applet` + `simulator-service` |
 | **Chưa có trong nguồn** | Source code project BE (`BE_go`), FE (`StudentCard`), Mobile (`student_card_mobile`) — chưa đọc được, các mục phụ thuộc BE được đánh dấu **[CẦN XÁC NHẬN]** |
@@ -28,8 +28,9 @@ Xây dựng hệ thống **thẻ sinh viên thông minh** cho phép:
 | Tiêu chí | Java Card ảo (Core) | NTAG vật lý (Extension) |
 | :--- | :--- | :--- |
 | Môi trường | Applet chạy trên **jCardSim** trong *Simulator Service* | Thẻ NFC thật |
-| PIN / giới hạn thử | Có (`OwnerPIN`, 3 lần) | Không |
+| PIN / giới hạn thử | Có (`OwnerPIN`, đúng 6 chữ số, tối đa **9 lần** sai) | Không |
 | Khóa ký giao dịch | Có (ECDSA P-256, khóa riêng không rời thẻ) | Không |
+| Xác thực thẻ (card auth) | Có (RSA-1024 challenge–response, INS `0x33`/`0x34`/`0x35`; tách bạch với chữ ký giao dịch ECDSA) | Không |
 | Lưu dữ liệu | Hồ sơ TLV, ảnh JPEG, bộ đếm giao dịch | Chỉ ciphertext trong NDEF Text Record |
 | Mục tiêu | Chứng minh Smart Card | Demo NFC thực tế |
 | Trạng thái | ✅ **[ĐÃ CÓ]** | 📐 **[THIẾT KẾ]**, chưa triển khai |
@@ -159,8 +160,8 @@ stateDiagram-v2
     [*] --> UNINITIALIZED
     UNINITIALIZED --> INITIALIZED: INITIALIZE_CARD
     INITIALIZED --> ACTIVE: GENERATE_KEY_PAIR
-    ACTIVE --> BLOCKED: sai PIN 3 lần / BLOCK_CARD
-    INITIALIZED --> BLOCKED: sai PIN 3 lần / BLOCK_CARD
+    ACTIVE --> BLOCKED: sai PIN 9 lần / BLOCK_CARD
+    INITIALIZED --> BLOCKED: sai PIN 9 lần / BLOCK_CARD
     BLOCKED --> ACTIVE: UNBLOCK_CARD (đã có khóa)
     BLOCKED --> INITIALIZED: UNBLOCK_CARD (chưa có khóa)
     ACTIVE --> TERMINATED: TERMINATE_CARD
@@ -263,7 +264,7 @@ Danh sách:
 | **Scope Simulator** | `card:provision` + `card:use` |
 
 **Luồng chính**
-1. Admin chọn sinh viên, bấm *Phát hành thẻ*, nhập (hoặc hệ thống sinh) **PIN ban đầu** (4–8 chữ số).
+1. Admin chọn sinh viên, bấm *Phát hành thẻ*, nhập (hoặc hệ thống sinh) **PIN ban đầu** (đúng 6 chữ số).
 2. BE tạo bản ghi thẻ `PENDING`, sinh `cardId` (UUID) và chọn `appletAid` (hợp lệ ISO 7816-5: 5–16 byte, ký tự đầu `A/D/E/F`).
 3. BE thực hiện chuỗi Simulator (FE/Mobile **không** thấy):
    1. `POST /api/v1/simulators` `{cardId, profile:"STUDENT_CARD_V1"}`
@@ -328,14 +329,14 @@ Danh sách:
    - `6983` → PIN bị khóa → thông báo liên hệ Admin; BE cập nhật trạng thái thẻ.
    - `9A02`/`9A03`/`9A01` → thẻ bị khóa/hủy/chưa khởi tạo.
 
-**Quy tắc PIN:** 4–8 ký tự; tối đa **3 lần sai** (bộ đếm nằm trong thẻ, **không** reset khi `SELECT`/tạo session mới/restart); trạng thái "đã xác thực" **mất khi `SELECT`, deselect, `RESET_CARD`, hoặc hết phiên Simulator (1 phút idle)** → nên `VERIFY_PIN` ngay trước thao tác cần quyền.
+**Quy tắc PIN:** đúng **6 chữ số `0–9`**; tổng tối đa **9 lần sai** trên thẻ (`63C8`..`63C1`, lần thứ 9 → `6983` + thẻ `BLOCKED`; bộ đếm bền vững trong `.enc`, không reset khi `SELECT`/tạo session mới/restart, chỉ reset bởi `UNBLOCK_CARD`); trạng thái "đã xác thực" **mất khi `SELECT`, deselect, `RESET_CARD`, hoặc hết phiên Simulator (1 phút idle)** → nên `VERIFY_PIN` ngay trước thao tác cần quyền. Sau mỗi lần `SIGN_TRANSACTION` thành công, thẻ tự reset trạng thái PIN (one-shot). BE áp thêm **khóa mềm 3 đợt × 3 lần** (5 phút / 15 phút) trước khi thẻ tự khóa cứng.
 
 ### UC07 — Đổi PIN
-1. Mobile gửi `oldPin`, `newPin` (4–8 ký tự) lên BE.
+1. Mobile gửi `oldPin`, `newPin` (đúng 6 chữ số) lên BE.
 2. BE `CHANGE_PIN` (`80210000`, `oldLen+oldPin+newLen+newPin`).
-3. `9000` → thành công. `63Cx` → PIN cũ sai (còn x lần). `6983` → bị khóa. `9A06` → PIN mới sai định dạng.
+3. `9000` → thành công. `63Cx` → PIN cũ sai (còn x lần). `6983` → bị khóa. `9A06` → PIN mới sai định dạng (không đúng 6 số, hoặc **PIN yếu**: trùng PIN cũ, toàn chữ số giống nhau, hoặc chuỗi tăng/giảm tuần tự).
 
-> ❓ **PIN mặc định phải đổi sau lần xác thực đầu tiên** (theo tài liệu nghiệp vụ): Applet **chưa** ép buộc điều này. Cần quyết định BE/Mobile cưỡng chế bằng cờ `mustChangePin` (mục 14).
+> ✅ **Bắt buộc đổi PIN lần đầu — đã triển khai trong Applet:** sau `INITIALIZE_CARD`, cờ `mustChangePin=1`; `GET_PIN_STATUS` (`8022`) trả byte cuối là cờ này; gọi `SIGN_TRANSACTION` khi chưa đổi PIN bị từ chối `9A0D`. BE/Mobile đọc cờ và cưỡng chế đổi PIN trước khi cho thanh toán.
 
 ### UC08 — Cập nhật hồ sơ / ảnh trên thẻ (cần PIN)
 - **Sửa hồ sơ:** `VERIFY_PIN` → (đọc TLV cũ hoặc lấy từ DB) → merge trường cần sửa → encode lại **toàn bộ** TLV (≤ 1024 B) → `SET_PROFILE` (chunk ≤ 200 B; các gói đầu `CLA=90`, gói cuối `CLA=80`).
@@ -392,6 +393,25 @@ Thẻ tự thêm `counter` (4 byte) → dữ liệu được ký = **120 byte** 
 
 > ❓ Tài liệu Security v1.1 yêu cầu thêm *domain separation* `SSC:PAYMENT:V1` (16 B) → 133/137 byte. Code hiện tại **chưa** có. Phải chốt **một** chuẩn chung cho BE ↔ Applet (mục 14).
 
+### Xác thực thẻ bằng RSA (AUTHENTICATE_CARD) — tách bạch với ký giao dịch
+
+Hệ thống có **hai kênh mật mã riêng biệt** trên cùng một thẻ:
+
+| Kênh | Khóa | Thuật toán | Mục đích | Khi nào dùng |
+| :--- | :--- | :--- | :--- | :--- |
+| **Ký giao dịch** | ECDSA P-256 (`0x30`/`0x31`/`0x50`) | SHA-256 with ECDSA, `R‖S` 64 B | Chứng minh chủ thẻ duyệt **một giao dịch cụ thể** (amount, merchant, challenge…) | Mỗi lần thanh toán POS, kèm PIN one-shot |
+| **Xác thực thẻ** | RSA-1024 (`0x35`/`0x33`/`0x34`) | SHA-256 with RSA, PKCS#1 v1.5, 128 B | Chứng minh **thẻ sở hữu khóa riêng** (mutual authentication lớp thẻ) | Mỗi lần BE cần xác nhận thẻ thật trước khi thao tác nhạy cảm |
+
+**Giao thức xác thực thẻ (challenge–response):**
+
+1. BE sinh `challenge` 48 byte = 32 byte CSPRNG random ‖ 16 byte đầu của UUID thẻ (buộc challenge vào đúng thẻ, chống relay giữa các thẻ).
+2. BE gửi `80 34 00 00 Lc <challenge> Le=80` (scope `card:use`, **không cần PIN** — xác thực thẻ, không phải chủ thẻ).
+3. Thẻ ký `challenge` bằng khóa RSA riêng (SHA-256, PKCS#1 v1.5) → trả 128 byte chữ ký.
+4. BE verify bằng modulus RSA đã lưu lúc provisioning (`rsa_public_key_hex`, exponent cố định 65537) — `encoder.VerifyRsaSignature`.
+5. Ghi security event `CARD_AUTHENTICATED` / `CARD_AUTH_FAILED`.
+
+**Ràng buộc:** RSA-1024 chỉ chấp nhận cho **simulator** (jCardSim không hỗ trợ lớn hơn); thẻ thật sẽ dùng RSA-2048+. Cặp khóa RSA sinh **một lần** trong provisioning (bước 7/10), lưu snapshot trong `.enc` như khóa ECDSA. Challenge phải random và dùng 1 lần; thẻ không giữ trạng thái challenge (BE chịu trách nhiệm chống replay bằng cách không bao giờ reuse challenge).
+
 **BE phải kiểm tra khi verify (thứ tự):**
 1. Tìm payment, trạng thái còn `PENDING`. 2. Trạng thái thẻ & credential `ACTIVE`. 3. Lấy public key đã đăng ký. 4. `paymentId`, `cardId`, `amount`, `currency`, `merchantHash` khớp **payload gốc BE đã lưu** (không tin payload client gửi). 5. Challenge còn hạn & chưa dùng. 6. `counter > lastTransactionCounter`. 7. Verify ECDSA (`dsaEncoding: 'ieee-p1363'`). 8. Trong **một DB transaction**: khóa payment + trạng thái bảo mật thẻ → consume challenge → cập nhật counter → ghi ledger → `COMPLETED`; lỗi thì rollback. **Không gọi Simulator bên trong DB transaction.**
 
@@ -435,7 +455,7 @@ Sự kiện cần có: `PIN_VERIFICATION_FAILED`, `PIN_BLOCKED`, `CARD_SUSPENDED
 | :--- | :--- |
 | BR-01 | Private key **không bao giờ** rời thẻ; BE/FE/Mobile không có API xuất private key |
 | BR-02 | PIN do **Applet** kiểm tra; BE **không lưu, không log** PIN; Admin **không** biết PIN sinh viên |
-| BR-03 | PIN dài 4–8; sai tối đa 3 lần rồi khóa (bộ đếm bền vững, không reset khi `SELECT`/session mới) |
+| BR-03 | PIN đúng 6 chữ số; sai tối đa 9 lần rồi khóa (`6983`); bộ đếm bền vững trong `.enc`, không reset khi `SELECT`/session mới (chỉ `UNBLOCK_CARD` reset); PIN mới phải "mạnh" (không trùng cũ, không all-same, không tuần tự) |
 | BR-04 | Mỗi thẻ một cặp khóa riêng; không dùng chung khóa giữa các thẻ |
 | BR-05 | `GENERATE_KEY_PAIR` chỉ một lần/thẻ (`9A05`); thay khóa = thẻ/credential mới |
 | BR-06 | Mỗi giao dịch có challenge riêng, **một lần**, có hạn, gắn với `paymentId` + `cardId` |
@@ -485,11 +505,12 @@ BE nên **dịch** SW sang mã lỗi nghiệp vụ; client **không** phụ thu�
 | `9A03` | Thẻ đã hủy | `CARD_TERMINATED` | "Thẻ đã bị thu hồi." |
 | `9A04` | Chưa có khóa | `KEY_NOT_READY` | lỗi hệ thống |
 | `9A05`/`9A0B` | Đã khởi tạo/đã có khóa | `ALREADY_PROVISIONED` | lỗi hệ thống (retry provisioning) |
-| `9A06` | PIN sai định dạng | `PIN_FORMAT_INVALID` | "PIN phải gồm 4–8 ký tự." |
+| `9A06` | PIN sai định dạng/yếu | `PIN_FORMAT_INVALID` | "PIN phải gồm đúng 6 chữ số và không được quá đơn giản." |
 | `9A07`, `6700` | Payload/độ dài sai | `INVALID_PAYLOAD` | lỗi hệ thống |
 | `9A08` | Tràn counter | `COUNTER_EXHAUSTED` | "Thẻ cần được thay mới." |
 | `9A09` | Chưa có hồ sơ | `PROFILE_EMPTY` | "Thẻ chưa có thông tin hồ sơ." |
 | `9A0C` | Chưa có ảnh | `PHOTO_EMPTY` | hiển thị ảnh mặc định |
+| `9A0D` | Bắt buộc đổi PIN trước khi ký | `PIN_CHANGE_REQUIRED` | "Vui lòng đổi PIN trước khi thực hiện giao dịch." |
 | `6A80` | Dữ liệu/TLV sai | `INVALID_DATA` | lỗi dữ liệu |
 | `401` (Simulator) | Thiếu/sai token | — | lỗi nội bộ BE, **không** hiển thị cho user |
 | `403` (Simulator) | Thiếu scope | — | lỗi cấu hình BE |
@@ -544,8 +565,8 @@ Theo System Design v1, prefix `/api/v1`. **Danh sách này dựa trên tài li�
 
 - **Màn hình chính:** thẻ sinh viên (ảnh, họ tên, mã SV, khoa, trạng thái thẻ), số dư.
 - **Xem thông tin:** hồ sơ (không cần PIN theo thiết kế thẻ); **xem số dư/lịch sử/thông tin nhạy cảm → yêu cầu nhập PIN** (UC06).
-- **Nhập PIN:** bàn phím số riêng, ẩn ký tự, giới hạn 4–8; hiển thị số lần còn lại khi sai (`63Cx`); khi `6983` hiện hướng dẫn liên hệ Admin; **không** lưu PIN.
-- **Đổi PIN** (UC07) và luồng bắt buộc đổi PIN lần đầu ❓.
+- **Nhập PIN:** bàn phím số riêng, ẩn ký tự, đúng 6 chữ số; hiển thị số lần còn lại khi sai (`63Cx`, tổng 9 lần); khi `6983` hiện hướng dẫn liên hệ Admin; **không** lưu PIN.
+- **Đổi PIN** (UC07) và luồng bắt buộc đổi PIN lần đầu (đọc `mustChangePin` / SW `9A0D`) ✅ đã có trong Applet.
 - **Xác nhận thanh toán:** hiển thị rõ số tiền, merchant, thời hạn → nhập PIN → kết quả. Không tự tính/hiển thị số dư "lạc quan" trước khi BE xác nhận `COMPLETED`.
 - **Trạng thái thẻ:** thẻ bị khóa/hủy → ẩn chức năng thanh toán, hiển thị lý do.
 - **Xử lý mạng:** không retry mù thanh toán khi timeout; dùng `idempotency_key` mỗi lần người dùng bấm xác nhận; sau timeout → truy vấn `GET /payments/:id` để biết kết quả thật.
@@ -558,17 +579,17 @@ Theo System Design v1, prefix `/api/v1`. **Danh sách này dựa trên tài li�
 
 | # | Vấn đề | Các nguồn mâu thuẫn / thiếu | Đề xuất |
 | :---: | :--- | :--- | :--- |
-| 1 | **Số dư nằm ở đâu?** | Tài liệu nghiệp vụ gốc: Applet có `WalletManager`/`TOP_UP`/`PAYMENT`. System Design & Java Card Design: ví ở BE, Applet không giữ số dư | Theo hướng hiện tại: **ledger BE là nguồn chính**. Cập nhật lại tài liệu gốc |
-| 2 | **Payload ký 116/120 B vs 133/137 B** | Java Card Design & code: 116/120. Security v1.1: thêm domain `SSC:PAYMENT:V1` | Chọn **một** chuẩn; nếu chọn domain separation, sửa Applet + BE + tài liệu API đồng thời |
-| 3 | **Hồ sơ trên thẻ có mã hóa AES?** | Thiết kế: ciphertext + nonce + tag. Code: TLV **plaintext** | Chốt "MVP lưu plaintext" hoặc triển khai AES (Security: AES-GCM "not required for MVP") |
+| 1 | **Số dư nằm ở đâu?** | ✅ **ĐÃ CHỐT:** ví & sổ cái thuộc Payment Gateway (Source of Truth); Applet/Simulator **không** giữ số dư | Không cần hành động thêm |
+| 2 | **Payload ký 116/120 B vs 133/137 B** | ✅ **ĐÃ CHỐT:** code chốt **116/120 B**, không có domain separation `SSC:PAYMENT:V1` | BE ↔ Applet dùng 116/120 B như Phụ lục A |
+| 3 | **Hồ sơ trên thẻ có mã hóa AES?** | ✅ **ĐÃ TRIỂN KHAI:** Applet mã hóa TLV AES-128-CBC + SHA-256 MAC (Encrypt-then-MAC); snapshot `.enc` AES-256-GCM | Không cần hành động thêm |
 | 4 | **Ảnh trên thẻ** | Tài liệu gốc: không lưu ảnh. Code: lưu ≤ 15 KB | Giữ nếu cần demo; ghi rõ là khác thiết kế gốc |
 | 5 | **PIN đi qua BE** | Thiết kế: PIN không đến BE. Kiến trúc hiện tại: bắt buộc qua BE | Chấp nhận cho simulator; cam kết không log PIN; thẻ thật sẽ bỏ BE khỏi đường đi PIN |
-| 6 | **Bắt buộc đổi PIN lần đầu** | Có trong yêu cầu; Applet chưa ép | BE lưu `mustChangePin`, chặn thao tác khác đến khi đổi |
-| 7 | **Mở lại thẻ `TERMINATED`** | Security: `TERMINATED` là trạng thái cuối. Mới thêm: Admin mở lại được (`UNBLOCK P1=01`) | Chốt chính sách; bắt buộc scope `card:admin` + audit Critical |
-| 8 | **Nạp tiền cần PIN/chữ ký thẻ?** | Tài liệu gốc: có. Ledger BE: chưa quy định | Quyết định luồng nạp tiền (nạp tại quầy qua Admin vs tự nạp) |
+| 6 | **Bắt buộc đổi PIN lần đầu** | ✅ **ĐÃ TRIỂN KHAI:** Applet có `mustChangePin` (byte cuối `GET_PIN_STATUS`), chặn ký bằng `9A0D` | BE/Mobile đọc cờ và cưỡng chế đổi PIN |
+| 7 | **Mở lại thẻ `TERMINATED`** | ✅ **ĐÃ CHỐT:** cho phép Admin qua `UNBLOCK_CARD P1=01`, scope `card:admin`; bắt buộc audit mức Critical ở BE | Giữ nguyên |
+| 8 | **Nạp tiền cần PIN/chữ ký thẻ?** | ✅ **ĐÃ CHỐT (kiến trúc mới):** nạp qua Payment Gateway (VietQR SePay / tiền mặt), không qua Applet | Không cần hành động thêm |
 | 9 | **Reset PIN khi bị khóa** | Security: MVP = thay thẻ; không UNBLOCK_PIN | Giữ "thay thẻ"; `UNBLOCK_CARD` chỉ Admin |
-| 10 | **Ai nén ảnh** (FE hay BE) | Không rõ | Đề xuất BE nén/validate để thống nhất |
-| 11 | **Danh sách API BE thực tế** | Chưa đọc được code BE | BE đối chiếu mục 11 và chốt hợp đồng |
+| 10 | **Ai nén ảnh** (FE hay BE) | ✅ BE có `encoder/photo.go` resize ≤180×240 + JPEG ≤15KB; FE Web Admin cũng nén trước | FE nén trước + BE validate |
+| 11 | **Danh sách API BE thực tế** | ✅ BE (`backed_smart_card_server`) đã có; hợp đồng chốt tại `SHARED_API_CONTRACT.md` / `API_DOCUMENTATION.md` | Xem tài liệu BE |
 | 12 | **Idle timeout 1 phút** | Hiện cấu hình 1 phút; ảnh hưởng UX nhập PIN → thao tác | BE luôn `VERIFY_PIN` ngay trước thao tác cần quyền; không giữ "đã xác thực" giữa các màn |
 | 13 | **Cấp phát khóa JWT Simulator** | `SIMULATOR_JWT_SECRET`, `SIMULATOR_SERVICE_TOKEN` dùng chung BE ↔ Simulator | Quy trình tạo/xoay vòng secret cho từng môi trường |
 
@@ -595,7 +616,7 @@ Theo System Design v1, prefix `/api/v1`. **Danh sách này dựa trên tài li�
 - [ ] Hiển thị đúng thông báo theo mã lỗi nghiệp vụ.
 
 **QA**
-- [ ] Test PIN (đúng/sai/3 lần/khóa), `6982` khi ghi chưa PIN, hết session 1 phút.
+- [ ] Test PIN (đúng/sai/9 lần/khóa `6983`, PIN yếu bị từ chối `9A06`, `9A0D` khi chưa đổi PIN lần đầu), `6982` khi ghi chưa PIN, hết session 1 phút.
 - [ ] Test payment: payload bị sửa, challenge dùng lại, counter cũ, timeout, hai request đồng thời cùng challenge.
 - [ ] Test phân quyền 2 lớp: scope thiếu → `403`; sinh viên truy cập thẻ người khác → bị chặn.
 
@@ -616,6 +637,9 @@ CLA = `80` (và `90` cho chunk giữa của `SET_PROFILE`/`WRITE_PHOTO`). SELECT
 | `30` | GENERATE_KEY_PAIR | — | Một lần; scope `card:provision` |
 | `31` | GET_PUBLIC_KEY | không | 67 byte: `01‖41‖04‖X‖Y` |
 | `32` | GET_TRANSACTION_COUNTER | không | 4 byte big-endian |
+| `33` | GET_RSA_PUBLIC_KEY | không | 133 byte: `02‖80‖N(128)‖E(3)` — modulus RSA lưu tại BE để verify |
+| `34` | AUTHENTICATE_CARD | không | challenge 16–200 B vào → chữ ký RSA-1024 SHA-256 PKCS#1 v1.5 (128 B) ra; **xác thực thẻ**, không dùng cho giao dịch |
+| `35` | GENERATE_RSA_KEY_PAIR | — | Một lần/thẻ; scope `card:provision`; gọi trong provisioning sau `GENERATE_KEY_PAIR` |
 | `40` | SET_PROFILE | **có** | TLV ≤ 1024 B, chunk ≤ 200 B |
 | `41` | GET_PROFILE | không | offset = `P1P2`, ≤ 200 B/lần |
 | `42` | WRITE_PHOTO | **có** | offset = `P1P2`, ≤ 250 B/chunk |

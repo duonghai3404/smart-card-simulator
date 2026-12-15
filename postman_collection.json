@@ -169,7 +169,7 @@
           }
         },
         {
-          "name": "1.4 INITIALIZE_CARD (SV001, PIN 1234)",
+          "name": "1.4 INITIALIZE_CARD (SV001, PIN 123456)",
           "event": [
             {
               "listen": "test",
@@ -192,7 +192,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"command\": \"801000001C010102030405060708090A0B0C0D0E0F100553563030310431323334\"\n}"
+              "raw": "{\n  \"command\": \"801000001E010102030405060708090A0B0C0D0E0F1005535630303106313233343536\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
           }
@@ -258,7 +258,7 @@
           }
         },
         {
-          "name": "1.7 VERIFY_PIN (1234)",
+          "name": "1.7 VERIFY_PIN (123456)",
           "event": [
             {
               "listen": "test",
@@ -281,7 +281,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"command\": \"80200000050431323334\"\n}"
+              "raw": "{\n  \"command\": \"802000000706313233343536\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
           }
@@ -540,14 +540,14 @@
           }
         },
         {
-          "name": "3.2 VERIFY_PIN Wrong 9999 (Expect 63C2)",
+          "name": "3.2 VERIFY_PIN Wrong 999999 (Expect 63C8)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Wrong PIN returns 63C2', function () {",
-                  "    pm.expect(pm.response.json().data.statusWord).to.eql('63C2');",
+                  "pm.test('Wrong PIN returns 63C8 (8 attempts remaining)', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('63C8');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -560,12 +560,12 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "ngrok-skip-browser-warning", "value": "true" }
             ],
-            "body": { "mode": "raw", "raw": "{\n  \"command\": \"80200000050439393939\"\n}" },
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"802000000706393939393939\"\n}" },
             "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
           }
         },
         {
-          "name": "3.3 VERIFY_PIN Correct 1234 (Expect 9000)",
+          "name": "3.3 VERIFY_PIN Correct 123456 (Expect 9000)",
           "event": [
             {
               "listen": "test",
@@ -585,12 +585,115 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "ngrok-skip-browser-warning", "value": "true" }
             ],
-            "body": { "mode": "raw", "raw": "{\n  \"command\": \"80200000050431323334\"\n}" },
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"802000000706313233343536\"\n}" },
             "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
           }
         },
         {
-          "name": "3.4 SIGN_TRANSACTION (116B payload)",
+          "name": "3.4 GET_PIN_STATUS (mustChangePin = 1, Expect 9000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000 & mustChangePin byte = 1', function () {",
+                  "    const data = pm.response.json().data;",
+                  "    pm.expect(data.statusWord).to.eql('9000');",
+                  "    pm.expect(data.data.length).to.eql(10);",
+                  "    pm.expect(data.data.charAt(8)).to.eql('1');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"8022000005\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.5 SIGN_TRANSACTION Before PIN Change (Expect 9A0D)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Blocked with 9A0D until default PIN is changed', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9A0D');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"805000007401111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.6 CHANGE_PIN (123456 -> 258047)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"802100000E0631323334353606323538303437\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.7 VERIFY_PIN New (258047)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('SW 9000', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"802000000706323538303437\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.8 SIGN_TRANSACTION (116B payload)",
           "event": [
             {
               "listen": "test",
@@ -621,7 +724,32 @@
           }
         },
         {
-          "name": "3.5 GET_COUNTER (Expect 00000001)",
+          "name": "3.9 SIGN_TRANSACTION Again Without VERIFY_PIN (Expect 6982, one-shot PIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('One-shot PIN: second sign without verify returns 6982', function () {",
+                  "    pm.expect(pm.response.json().data.statusWord).to.eql('6982');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "ngrok-skip-browser-warning", "value": "true" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"command\": \"805000007401111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\"\n}" },
+            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
+          }
+        },
+        {
+          "name": "3.10 GET_COUNTER (Expect 00000001)",
           "event": [
             {
               "listen": "test",
@@ -644,56 +772,6 @@
               { "key": "ngrok-skip-browser-warning", "value": "true" }
             ],
             "body": { "mode": "raw", "raw": "{\n  \"command\": \"8032000004\"\n}" },
-            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
-          }
-        },
-        {
-          "name": "3.6 CHANGE_PIN (1234 -> 5678)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('SW 9000', function () {",
-                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "ngrok-skip-browser-warning", "value": "true" }
-            ],
-            "body": { "mode": "raw", "raw": "{\n  \"command\": \"802100000A04313233340435363738\"\n}" },
-            "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
-          }
-        },
-        {
-          "name": "3.7 VERIFY_PIN New (5678)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('SW 9000', function () {",
-                  "    pm.expect(pm.response.json().data.statusWord).to.eql('9000');",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "ngrok-skip-browser-warning", "value": "true" }
-            ],
-            "body": { "mode": "raw", "raw": "{\n  \"command\": \"80200000050435363738\"\n}" },
             "url": "{{baseUrl}}/api/v1/simulators/{{sessionId}}/apdu"
           }
         }

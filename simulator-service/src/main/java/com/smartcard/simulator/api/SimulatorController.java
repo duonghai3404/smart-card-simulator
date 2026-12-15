@@ -187,7 +187,8 @@ public class SimulatorController {
             return;
         }
         byte ins = (byte) Integer.parseInt(normalized.substring(2, 4), 16);
-        if (ins == CardConstants.INS_INITIALIZE_CARD || ins == CardConstants.INS_GENERATE_KEY_PAIR) {
+        if (ins == CardConstants.INS_INITIALIZE_CARD || ins == CardConstants.INS_GENERATE_KEY_PAIR
+                || ins == CardConstants.INS_GENERATE_RSA_KEY_PAIR) {
             requireScope(request, InternalJwtService.SCOPE_CARD_PROVISION);
         } else if (ins == CardConstants.INS_BLOCK_CARD
                 || ins == CardConstants.INS_UNBLOCK_CARD

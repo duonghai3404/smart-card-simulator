@@ -672,6 +672,126 @@ class StudentCardAppletTest {
         assertEquals(CardConstants.SW_INVALID_PIN_FORMAT & 0xFFFF, resp.getSW());
     }
 
+    @Test
+    void testRsaCardAuthenticationFlow() throws Exception {
+        assertEquals(0x9000, initializeTestCard("SV20260090", "246810").getSW());
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x30, 0x00, 0x00)).getSW());
+
+        byte[] challenge = new byte[48];
+        new java.security.SecureRandom().nextBytes(challenge);
+
+        // AUTHENTICATE_CARD before RSA key generation -> 9A0E
+        ResponseAPDU authEarly = simulator.transmitCommand(
+                new CommandAPDU(0x80, 0x34, 0x00, 0x00, challenge, 128));
+        assertEquals(CardConstants.SW_RSA_KEY_NOT_INIT & 0xFFFF, authEarly.getSW());
+
+        // GENERATE_RSA_KEY_PAIR once; second attempt -> 9A0F
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x35, 0x00, 0x00)).getSW());
+        assertEquals(CardConstants.SW_RSA_KEY_ALREADY_INIT & 0xFFFF,
+                simulator.transmitCommand(new CommandAPDU(0x80, 0x35, 0x00, 0x00)).getSW());
+
+        // GET_RSA_PUBLIC_KEY: 02 || 80 || N(128) || E(3, 65537)
+        ResponseAPDU pubResp = simulator.transmitCommand(new CommandAPDU(0x80, 0x33, 0x00, 0x00, 133));
+        assertEquals(0x9000, pubResp.getSW());
+        byte[] pub = pubResp.getData();
+        assertEquals(133, pub.length);
+        assertEquals(CardConstants.ALG_RSA, pub[0]);
+        assertEquals(CardConstants.RSA_MODULUS_LEN, pub[1] & 0xFF);
+        byte[] modulus = Arrays.copyOfRange(pub, 2, 2 + CardConstants.RSA_MODULUS_LEN);
+        int exp = ((pub[130] & 0xFF) << 16) | ((pub[131] & 0xFF) << 8) | (pub[132] & 0xFF);
+        assertEquals(65537, exp);
+
+        // AUTHENTICATE_CARD signs the challenge (SHA-256 with RSA, PKCS#1 v1.5)
+        ResponseAPDU authResp = simulator.transmitCommand(
+                new CommandAPDU(0x80, 0x34, 0x00, 0x00, challenge, 128));
+        assertEquals(0x9000, authResp.getSW());
+        byte[] sig = authResp.getData();
+        assertEquals(CardConstants.RSA_SIGNATURE_LEN, sig.length);
+
+        java.security.spec.RSAPublicKeySpec spec = new java.security.spec.RSAPublicKeySpec(
+                new java.math.BigInteger(1, modulus), java.math.BigInteger.valueOf(65537));
+        PublicKey rsaPub = KeyFactory.getInstance("RSA").generatePublic(spec);
+        Signature verifier = Signature.getInstance("SHA256withRSA");
+        verifier.initVerify(rsaPub);
+        verifier.update(challenge);
+        assertTrue(verifier.verify(sig), "RSA card-auth signature must verify against exported public key");
+
+        // A different challenge must NOT verify
+        byte[] other = challenge.clone();
+        other[0] ^= 0x01;
+        verifier.initVerify(rsaPub);
+        verifier.update(other);
+        assertFalse(verifier.verify(sig));
+
+        // Challenge length enforcement (< 16 bytes -> 6A80)
+        ResponseAPDU shortAuth = simulator.transmitCommand(
+                new CommandAPDU(0x80, 0x34, 0x00, 0x00, new byte[8], 128));
+        assertEquals(CardConstants.SW_WRONG_DATA & 0xFFFF, shortAuth.getSW());
+
+        // GET_CARD_CAPABILITIES advertises the RSA auth bit
+        ResponseAPDU capResp = simulator.transmitCommand(new CommandAPDU(0x80, 0x51, 0x00, 0x00, 9));
+        assertEquals(0x9000, capResp.getSW());
+        byte[] cap = capResp.getData();
+        short flags = (short) (((cap[3] & 0xFF) << 8) | (cap[4] & 0xFF));
+        assertTrue((flags & CardConstants.CAP_RSA_AUTH) != 0);
+    }
+
+    @Test
+    void testRsaKeySurvivesSnapshotRestore() throws Exception {
+        CardSimulator sim1 = new CardSimulator();
+        AID customAid = AIDUtil.create("F05353430102");
+        AppletLifecycleHook.beginCapture();
+        sim1.installApplet(customAid, StudentCardApplet.class);
+        StudentCardApplet applet1 = AppletLifecycleHook.finishCapture();
+        assertNotNull(applet1);
+        assertTrue(sim1.selectApplet(customAid));
+
+        assertEquals(0x9000, initializeTestCard("SV20260091", "246810", sim1).getSW());
+        assertEquals(0x9000, sim1.transmitCommand(new CommandAPDU(0x80, 0x30, 0x00, 0x00)).getSW());
+        assertEquals(0x9000, sim1.transmitCommand(new CommandAPDU(0x80, 0x35, 0x00, 0x00)).getSW());
+
+        byte[] challenge = new byte[32];
+        new java.security.SecureRandom().nextBytes(challenge);
+        ResponseAPDU sig1 = sim1.transmitCommand(new CommandAPDU(0x80, 0x34, 0x00, 0x00, challenge, 128));
+        assertEquals(0x9000, sig1.getSW());
+
+        CardSnapshot snapshot = applet1.exportSnapshot("F05353430102");
+        assertTrue(snapshot.isRsaKeyGenerated());
+
+        CardSimulator sim2 = new CardSimulator();
+        AppletLifecycleHook.beginCapture();
+        sim2.installApplet(customAid, StudentCardApplet.class);
+        StudentCardApplet applet2 = AppletLifecycleHook.finishCapture();
+        assertNotNull(applet2);
+        applet2.restoreSnapshot(snapshot);
+        assertTrue(sim2.selectApplet(customAid));
+
+        // Restored card can still authenticate with the same RSA key
+        ResponseAPDU sig2 = sim2.transmitCommand(new CommandAPDU(0x80, 0x34, 0x00, 0x00, challenge, 128));
+        assertEquals(0x9000, sig2.getSW());
+        assertArrayEquals(sig1.getData(), sig2.getData());
+
+        // Exported public key is unchanged after restore
+        ResponseAPDU pubResp = sim2.transmitCommand(new CommandAPDU(0x80, 0x33, 0x00, 0x00, 133));
+        assertEquals(0x9000, pubResp.getSW());
+        assertEquals(133, pubResp.getData().length);
+    }
+
+    private ResponseAPDU initializeTestCard(String studentCode, String pin, CardSimulator sim) {
+        byte[] cardId = new byte[16];
+        for (int i = 0; i < 16; i++) cardId[i] = (byte) (i + 1);
+        byte[] studentId = studentCode.getBytes(StandardCharsets.UTF_8);
+        byte[] pinBytes = pin.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer initBuf = ByteBuffer.allocate(1 + 16 + 1 + studentId.length + 1 + pinBytes.length);
+        initBuf.put((byte) 0x01);
+        initBuf.put(cardId);
+        initBuf.put((byte) studentId.length);
+        initBuf.put(studentId);
+        initBuf.put((byte) pinBytes.length);
+        initBuf.put(pinBytes);
+        return sim.transmitCommand(new CommandAPDU(0x80, 0x10, 0x00, 0x00, initBuf.array()));
+    }
+
     private static void writePhotoInChunks(CardSimulator sim, byte[] photo, int chunkSize) {
         for (int offset = 0; offset < photo.length; offset += chunkSize) {
             int len = Math.min(chunkSize, photo.length - offset);

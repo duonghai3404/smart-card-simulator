@@ -21,6 +21,10 @@ public final class CardSnapshot {
     private final byte[] pinBytes;
     private final byte pinTriesRemaining;
     private final boolean mustChangePin;
+    private final boolean rsaKeyGenerated;
+    private final byte[] rsaPrivateKeyExponent;
+    private final byte[] rsaModulus;
+    private final byte[] rsaPublicExponent;
 
     public CardSnapshot(String appletAid,
                         byte cardState,
@@ -66,6 +70,28 @@ public final class CardSnapshot {
                         byte[] pinBytes,
                         byte pinTriesRemaining,
                         boolean mustChangePin) {
+        this(appletAid, cardState, cardId, studentId, profileData, photoData,
+                transactionCounter, keyGenerated, privateKeyS, publicKeyW, pinBytes, pinTriesRemaining,
+                mustChangePin, false, new byte[0], new byte[0], new byte[0]);
+    }
+
+    public CardSnapshot(String appletAid,
+                        byte cardState,
+                        byte[] cardId,
+                        byte[] studentId,
+                        byte[] profileData,
+                        byte[] photoData,
+                        byte[] transactionCounter,
+                        boolean keyGenerated,
+                        byte[] privateKeyS,
+                        byte[] publicKeyW,
+                        byte[] pinBytes,
+                        byte pinTriesRemaining,
+                        boolean mustChangePin,
+                        boolean rsaKeyGenerated,
+                        byte[] rsaPrivateKeyExponent,
+                        byte[] rsaModulus,
+                        byte[] rsaPublicExponent) {
         this.appletAid = appletAid;
         this.cardState = cardState;
         this.cardId = copyOrEmpty(cardId);
@@ -79,6 +105,10 @@ public final class CardSnapshot {
         this.pinBytes = copyOrEmpty(pinBytes);
         this.pinTriesRemaining = pinTriesRemaining;
         this.mustChangePin = mustChangePin;
+        this.rsaKeyGenerated = rsaKeyGenerated;
+        this.rsaPrivateKeyExponent = copyOrEmpty(rsaPrivateKeyExponent);
+        this.rsaModulus = copyOrEmpty(rsaModulus);
+        this.rsaPublicExponent = copyOrEmpty(rsaPublicExponent);
     }
 
     private static byte[] copyOrEmpty(byte[] src) {
@@ -135,6 +165,22 @@ public final class CardSnapshot {
 
     public boolean isMustChangePin() {
         return mustChangePin;
+    }
+
+    public boolean isRsaKeyGenerated() {
+        return rsaKeyGenerated;
+    }
+
+    public byte[] getRsaPrivateKeyExponent() {
+        return Arrays.copyOf(rsaPrivateKeyExponent, rsaPrivateKeyExponent.length);
+    }
+
+    public byte[] getRsaModulus() {
+        return Arrays.copyOf(rsaModulus, rsaModulus.length);
+    }
+
+    public byte[] getRsaPublicExponent() {
+        return Arrays.copyOf(rsaPublicExponent, rsaPublicExponent.length);
     }
 
     @Override

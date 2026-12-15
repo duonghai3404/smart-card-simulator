@@ -80,6 +80,15 @@ public class CommandDispatcher {
             case CardConstants.INS_GET_TRANSACTION_COUNTER:
                 cryptoHandler.handleGetTransactionCounter(apdu);
                 break;
+            case CardConstants.INS_GET_RSA_PUBLIC_KEY:
+                cryptoHandler.handleGetRsaPublicKey(apdu);
+                break;
+            case CardConstants.INS_AUTHENTICATE_CARD:
+                cryptoHandler.handleAuthenticateCard(apdu);
+                break;
+            case CardConstants.INS_GENERATE_RSA_KEY_PAIR:
+                cryptoHandler.handleGenerateRsaKeyPair();
+                break;
             case CardConstants.INS_SIGN_TRANSACTION:
                 cryptoHandler.handleSignTransaction(apdu);
                 break;

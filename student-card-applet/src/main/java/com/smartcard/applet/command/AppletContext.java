@@ -109,7 +109,11 @@ public class AppletContext {
                 keyManager.exportPublicKeyW(),
                 pinManager.exportPinBytes(),
                 pinManager.getTriesRemaining(),
-                pinManager.isMustChangePin()
+                pinManager.isMustChangePin(),
+                keyManager.isRsaKeyGenerated(),
+                keyManager.exportRsaPrivateKeyExponent(),
+                keyManager.exportRsaModulus(),
+                keyManager.exportRsaPublicExponent()
         );
     }
 
@@ -132,6 +136,8 @@ public class AppletContext {
         counterManager.restoreCounter(snapshot.getTransactionCounter());
         pinManager.restorePin(snapshot.getPinBytes(), snapshot.getPinTriesRemaining(), snapshot.isMustChangePin());
         keyManager.restoreKeyPair(snapshot.isKeyGenerated(), snapshot.getPrivateKeyS(), snapshot.getPublicKeyW());
+        keyManager.restoreRsaKeyPair(snapshot.isRsaKeyGenerated(),
+                snapshot.getRsaPrivateKeyExponent(), snapshot.getRsaModulus());
         cardStateManager.setCardState(snapshot.getCardState());
     }
 }
