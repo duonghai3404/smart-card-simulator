@@ -274,7 +274,10 @@ class SessionManagerTest {
         Thread otherHttpThread = new Thread(() -> {
             try {
                 assertEquals("9000", restarted.transmitApdu(s2.getSessionId(), "80610000").statusWord());
-                // Read profile back via APDU to prove on-card AES decrypt matches host-restored ciphertext
+                // Without VERIFY_PIN, GET_PROFILE is locked (6982) because DEK is derived from PIN
+                assertEquals("6982", restarted.transmitApdu(s2.getSessionId(), "80410000C8").statusWord());
+                // Verify PIN to unlock DEK, then read profile back via APDU
+                assertEquals("9000", restarted.transmitApdu(s2.getSessionId(), "802000000706313233343536").statusWord());
                 assertEquals("0101055356303031", restarted.transmitApdu(s2.getSessionId(), "80410000C8").dataHex());
             } catch (Throwable t) {
                 threadErr.set(t);

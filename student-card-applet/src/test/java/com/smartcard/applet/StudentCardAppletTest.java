@@ -275,10 +275,10 @@ class StudentCardAppletTest {
 
         byte[] profileBytes = encodeProfileTlv("SV20260004", "Nguyễn Văn A", "CNTT");
 
-        // Writing profile requires PIN verification first, while reading profile does not require PIN
+        // Writing and reading profile both require PIN verification (PIN-derived key K)
         assertEquals(0x6982, simulator.transmitCommand(
                 new CommandAPDU(0x80, 0x40, 0x00, 0x00, profileBytes)).getSW());
-        assertEquals(CardConstants.SW_PROFILE_NOT_INIT & 0xFFFF, simulator.transmitCommand(
+        assertEquals(0x6982, simulator.transmitCommand(
                 new CommandAPDU(0x80, 0x41, 0x00, 0x00, 255)).getSW());
 
         // Verify PIN
@@ -483,13 +483,14 @@ class StudentCardAppletTest {
         assertEquals(0x6982, simulator.transmitCommand(
                 new CommandAPDU(0x80, 0x45, 0x00, 0x00)).getSW());
 
-        // Before writing photo, GET_PHOTO_INFO returns 0 and READ_PHOTO returns 9A0C even without PIN
+        // Before writing photo, GET_PHOTO_INFO returns 0 publicly, while READ_PHOTO requires PIN (0x6982)
         ResponseAPDU emptyInfo = simulator.transmitCommand(new CommandAPDU(0x80, 0x44, 0x00, 0x00, 2));
         assertEquals(0x9000, emptyInfo.getSW());
         assertArrayEquals(new byte[]{0x00, 0x00}, emptyInfo.getData());
-        assertEquals(0x9A0C, simulator.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 250)).getSW());
+        assertEquals(0x6982, simulator.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 250)).getSW());
 
         assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("123456"))).getSW());
+        assertEquals(0x9A0C, simulator.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 250)).getSW());
 
         // Write a 9,500-byte simulated JPEG photo in 250-byte chunks (CLA=0x90 intermediate, 0x80 final)
         byte[] largePhoto = new byte[9500];
@@ -503,13 +504,14 @@ class StudentCardAppletTest {
 
         writePhotoInChunks(simulator, largePhoto, 250);
 
-        // Re-select applet (resets PIN validation) and verify READ_PHOTO still works without PIN
+        // Re-select applet (resets PIN validation & clears transient K) -> READ_PHOTO rejected with 0x6982
         assertTrue(simulator.selectApplet(appletAid));
+        assertEquals(0x6982, simulator.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 250)).getSW());
+
+        // Re-verify PIN to unlock DEK, then READ_PHOTO decrypts cleanly
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("123456"))).getSW());
         byte[] readBack = readFullPhoto(simulator, 250);
         assertArrayEquals(largePhoto, readBack);
-
-        // Re-verify PIN before overwriting/clearing
-        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("123456"))).getSW());
 
         // Overwrite with a smaller 600-byte photo -> length shrinks, no stale tail bytes
         byte[] smallPhoto = new byte[600];
@@ -640,10 +642,18 @@ class StudentCardAppletTest {
         com.smartcard.applet.manager.CryptoManager crypto = new com.smartcard.applet.manager.CryptoManager();
         assertTrue(crypto.isAesAvailable(), "AES-128-CBC + SHA-256 MAC must be available in jCardSim");
 
+        byte[] pin = "246810".getBytes(StandardCharsets.UTF_8);
+        byte[] cardId = "CNTT202612200001".getBytes(StandardCharsets.US_ASCII);
         byte[] plain = "Nguyen Van A - SV20260001".getBytes(StandardCharsets.UTF_8);
         byte[] cipher = new byte[plain.length + com.smartcard.applet.manager.CryptoManager.ENCRYPTION_OVERHEAD];
         byte[] work = new byte[plain.length + 32];
 
+        // Before initFromPin / unlockWithPin -> SW_SECURITY_STATUS_NOT_SATISFIED (0x6982)
+        javacard.framework.ISOException lockedEx = assertThrows(javacard.framework.ISOException.class,
+                () -> crypto.encrypt(plain, (short) 0, (short) plain.length, cipher, (short) 0, work));
+        assertEquals(CardConstants.SW_SECURITY_STATUS_NOT_SATISFIED, lockedEx.getReason());
+
+        crypto.initFromPin(pin, (short) 0, (short) pin.length, cardId);
         short cipherLen = crypto.encrypt(plain, (short) 0, (short) plain.length, cipher, (short) 0, work);
         assertTrue(cipherLen > plain.length);
         // Ciphertext must not contain plaintext verbatim
@@ -654,11 +664,113 @@ class StudentCardAppletTest {
         assertEquals(plain.length, plainLen);
         assertArrayEquals(plain, Arrays.copyOf(decrypted, plainLen));
 
-        // Flip 1 bit in ciphertext -> MAC check must reject with SW_CONDITIONS_NOT_SATISFIED (0x6985)
+        // clearSessionKeys wipes transient DEK -> decrypt must fail with 0x6982
+        crypto.clearSessionKeys();
+        javacard.framework.ISOException wipedEx = assertThrows(javacard.framework.ISOException.class,
+                () -> crypto.decrypt(cipher, (short) 0, cipherLen, decrypted, (short) 0));
+        assertEquals(CardConstants.SW_SECURITY_STATUS_NOT_SATISFIED, wipedEx.getReason());
+
+        // Re-unlock with the same PIN restores decryption
+        crypto.unlockWithPin(pin, (short) 0, (short) pin.length, cardId);
+        short plainLen2 = crypto.decrypt(cipher, (short) 0, cipherLen, decrypted, (short) 0);
+        assertEquals(plain.length, plainLen2);
+        assertArrayEquals(plain, Arrays.copyOf(decrypted, plainLen2));
+
+        // Wrong PIN fails MAC check on wrappedDek (0x6985)
+        byte[] wrongPin = "135790".getBytes(StandardCharsets.UTF_8);
+        crypto.clearSessionKeys();
+        javacard.framework.ISOException wrongPinEx = assertThrows(javacard.framework.ISOException.class,
+                () -> crypto.unlockWithPin(wrongPin, (short) 0, (short) wrongPin.length, cardId));
+        assertEquals(CardConstants.SW_CONDITIONS_NOT_SATISFIED, wrongPinEx.getReason());
+
+        // Re-unlock with correct PIN and flip 1 bit in ciphertext -> MAC check must reject with 0x6985
+        crypto.unlockWithPin(pin, (short) 0, (short) pin.length, cardId);
         cipher[20] ^= 0x01;
         javacard.framework.ISOException ex = assertThrows(javacard.framework.ISOException.class,
                 () -> crypto.decrypt(cipher, (short) 0, cipherLen, decrypted, (short) 0));
         assertEquals(CardConstants.SW_CONDITIONS_NOT_SATISFIED, ex.getReason());
+    }
+
+    @Test
+    void testPinDerivedKeyRequiresPinForProfileAndPhotoAndSurvivesPinChangeAndSnapshot() {
+        byte[] cardId1 = "CNTT202612200001".getBytes(StandardCharsets.US_ASCII);
+        byte[] initPin = "246810".getBytes(StandardCharsets.UTF_8);
+        byte[] newPin = "357913".getBytes(StandardCharsets.UTF_8);
+        byte[] stuBytes = "SV20260099".getBytes(StandardCharsets.UTF_8);
+
+        AppletLifecycleHook.beginCapture();
+        CardSimulator sim1 = new CardSimulator();
+        sim1.installApplet(appletAid, StudentCardApplet.class);
+        StudentCardApplet applet1 = AppletLifecycleHook.finishCapture();
+        assertNotNull(applet1);
+        assertTrue(sim1.selectApplet(appletAid));
+
+        ByteBuffer initBuf = ByteBuffer.allocate(1 + 16 + 1 + stuBytes.length + 1 + initPin.length);
+        initBuf.put((byte) 0x01).put(cardId1).put((byte) stuBytes.length).put(stuBytes)
+                .put((byte) initPin.length).put(initPin);
+        assertEquals(0x9000, sim1.transmitCommand(new CommandAPDU(0x80, 0x10, 0x00, 0x00, initBuf.array())).getSW());
+
+        // Verify PIN, write TLV profile & multi-chunk photo
+        assertEquals(0x9000, sim1.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("246810"))).getSW());
+        byte[] tlv = new byte[]{0x01, 0x01, 0x04, 'S', 'V', '9', '9'};
+        assertEquals(0x9000, sim1.transmitCommand(new CommandAPDU(0x80, 0x40, 0x00, 0x00, tlv)).getSW());
+        byte[] photo = new byte[400];
+        for (int i = 0; i < photo.length; i++) {
+            photo[i] = (byte) ((i * 7 + 13) & 0xFF);
+        }
+        writePhotoInChunks(sim1, photo, 250);
+
+        // Snapshot stores encrypted ciphertext (not plaintext) and preserves kdfSalt + wrappedDek
+        CardSnapshot snap = applet1.exportSnapshot(APPLET_AID_HEX);
+        assertTrue(snap.isDataEncrypted());
+        assertEquals(16, snap.getKdfSalt().length);
+        assertEquals(com.smartcard.applet.manager.CryptoManager.WRAPPED_DEK_LENGTH, snap.getWrappedDek().length);
+        assertTrue(snap.getProfileData().length > tlv.length);
+        assertTrue(snap.getPhotoData().length > photo.length);
+        assertFalse(Arrays.equals(photo, snap.getPhotoData()));
+
+        // Re-select applet -> transient keys wiped -> GET_PROFILE & READ_PHOTO return 0x6982
+        assertTrue(sim1.selectApplet(appletAid));
+        assertEquals(CardConstants.SW_SECURITY_STATUS_NOT_SATISFIED & 0xFFFF,
+                sim1.transmitCommand(new CommandAPDU(0x80, 0x41, 0x00, 0x00, 200)).getSW());
+        assertEquals(CardConstants.SW_SECURITY_STATUS_NOT_SATISFIED & 0xFFFF,
+                sim1.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 200)).getSW());
+
+        // GET_CARD_INFO remains public and returns 16-byte ASCII cardId
+        ResponseAPDU infoResp = sim1.transmitCommand(new CommandAPDU(0x80, 0x11, 0x00, 0x00, 64));
+        assertEquals(0x9000, infoResp.getSW());
+        assertArrayEquals(cardId1, Arrays.copyOfRange(infoResp.getData(), 2, 18));
+
+        // CHANGE_PIN re-wraps DEK atomically with fresh salt
+        byte[] oldSalt = snap.getKdfSalt();
+        byte[] oldWrapped = snap.getWrappedDek();
+        byte[] changePayload = ByteBuffer.allocate(14)
+                .put(encodePinPayload("246810"))
+                .put(encodePinPayload("357913"))
+                .array();
+        assertEquals(0x9000, sim1.transmitCommand(new CommandAPDU(0x80, 0x21, 0x00, 0x00, changePayload)).getSW());
+        CardSnapshot afterChange = applet1.exportSnapshot(APPLET_AID_HEX);
+        assertFalse(Arrays.equals(oldSalt, afterChange.getKdfSalt()));
+        assertFalse(Arrays.equals(oldWrapped, afterChange.getWrappedDek()));
+
+        // Restore into a fresh applet instance -> old PIN fails, new PIN decrypts both profile & photo
+        AppletLifecycleHook.beginCapture();
+        CardSimulator sim2 = new CardSimulator();
+        sim2.installApplet(appletAid, StudentCardApplet.class);
+        StudentCardApplet applet2 = AppletLifecycleHook.finishCapture();
+        assertNotNull(applet2);
+        applet2.restoreSnapshot(afterChange);
+        assertTrue(sim2.selectApplet(appletAid));
+
+        assertEquals(CardConstants.SW_SECURITY_STATUS_NOT_SATISFIED & 0xFFFF,
+                sim2.transmitCommand(new CommandAPDU(0x80, 0x41, 0x00, 0x00, 200)).getSW());
+        assertEquals(0x63C8, sim2.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("246810"))).getSW());
+        assertEquals(0x9000, sim2.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("357913"))).getSW());
+
+        ResponseAPDU profResp = sim2.transmitCommand(new CommandAPDU(0x80, 0x41, 0x00, 0x00, tlv.length));
+        assertEquals(0x9000, profResp.getSW());
+        assertArrayEquals(tlv, profResp.getData());
+        assertArrayEquals(photo, readFullPhoto(sim2, 200));
     }
 
     @Test
@@ -775,6 +887,75 @@ class StudentCardAppletTest {
         ResponseAPDU pubResp = sim2.transmitCommand(new CommandAPDU(0x80, 0x33, 0x00, 0x00, 133));
         assertEquals(0x9000, pubResp.getSW());
         assertEquals(133, pubResp.getData().length);
+    }
+
+    @Test
+    void testAdminResetPinRekeysAndPreservesSigningKeys() {
+        assertEquals(0x9000, initializeTestCard("SV20260099", "246810").getSW());
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x30, 0x00, 0x00)).getSW());
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x35, 0x00, 0x00)).getSW());
+
+        byte[] ecPubBefore = simulator.transmitCommand(new CommandAPDU(0x80, 0x31, 0x00, 0x00, 68)).getData();
+        byte[] rsaPubBefore = simulator.transmitCommand(new CommandAPDU(0x80, 0x33, 0x00, 0x00, 133)).getData();
+
+        // Student changes PIN from 246810 -> 905182 and writes profile + photo
+        byte[] change1 = ByteBuffer.allocate(1 + 6 + 1 + 6)
+                .put((byte) 6).put("246810".getBytes(StandardCharsets.UTF_8))
+                .put((byte) 6).put("905182".getBytes(StandardCharsets.UTF_8))
+                .array();
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x21, 0x00, 0x00, change1)).getSW());
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("905182"))).getSW());
+
+        byte[] originalTlv = new byte[]{0x01, 0x01, 0x04, 'S', 'V', '9', '9'};
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x40, 0x00, 0x00, originalTlv)).getSW());
+        byte[] originalPhoto = new byte[]{0x01, 0x02, 0x03, 0x04, 0x05, 0x06};
+        writePhotoInChunks(simulator, originalPhoto, 250);
+
+        // Simulate student forgetting PIN and getting card blocked (9 wrong tries)
+        for (int i = 0; i < 8; i++) {
+            simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("111111")));
+        }
+        assertEquals(0x6983, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("111111"))).getSW());
+
+        // Admin executes INS_RESET_PIN (0x23) with temp PIN 482910
+        assertEquals(0x9000, simulator.transmitCommand(
+                new CommandAPDU(0x80, 0x23, 0x00, 0x00, encodePinPayload("482910"))).getSW());
+
+        // Old ciphertext is cleared (profile -> 9A09, photo -> 9A0C)
+        assertEquals(0x9A09, simulator.transmitCommand(new CommandAPDU(0x80, 0x41, 0x00, 0x00, 200)).getSW());
+        assertEquals(0x9A0C, simulator.transmitCommand(new CommandAPDU(0x80, 0x43, 0x00, 0x00, 250)).getSW());
+
+        // Admin re-provisions profile & photo immediately in the unlocked session (encrypted under K(482910))
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x40, 0x00, 0x00, originalTlv)).getSW());
+        writePhotoInChunks(simulator, originalPhoto, 250);
+
+        // Deselect / reselect clears session keys; old PIN 905182 is rejected, temp PIN 482910 succeeds
+        assertTrue(simulator.selectApplet(appletAid));
+        assertEquals(0x63C8, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("905182"))).getSW());
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("482910"))).getSW());
+
+        // mustChangePin is true
+        ResponseAPDU pinStatus = simulator.transmitCommand(new CommandAPDU(0x80, 0x22, 0x00, 0x00, 5));
+        assertEquals(0x9000, pinStatus.getSW());
+        assertEquals(1, pinStatus.getData()[4]);
+
+        // Student changes temp PIN 482910 -> 739154; profile & photo remain decryptable under new K(739154)
+        byte[] change2 = ByteBuffer.allocate(1 + 6 + 1 + 6)
+                .put((byte) 6).put("482910".getBytes(StandardCharsets.UTF_8))
+                .put((byte) 6).put("739154".getBytes(StandardCharsets.UTF_8))
+                .array();
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x21, 0x00, 0x00, change2)).getSW());
+        assertTrue(simulator.selectApplet(appletAid));
+        assertEquals(0x9000, simulator.transmitCommand(new CommandAPDU(0x80, 0x20, 0x00, 0x00, encodePinPayload("739154"))).getSW());
+
+        ResponseAPDU profRead = simulator.transmitCommand(new CommandAPDU(0x80, 0x41, 0x00, 0x00, 200));
+        assertEquals(0x9000, profRead.getSW());
+        assertArrayEquals(originalTlv, profRead.getData());
+        assertArrayEquals(originalPhoto, readFullPhoto(simulator, 250));
+
+        // ECDSA and RSA keys are untouched
+        assertArrayEquals(ecPubBefore, simulator.transmitCommand(new CommandAPDU(0x80, 0x31, 0x00, 0x00, 68)).getData());
+        assertArrayEquals(rsaPubBefore, simulator.transmitCommand(new CommandAPDU(0x80, 0x33, 0x00, 0x00, 133)).getData());
     }
 
     private ResponseAPDU initializeTestCard(String studentCode, String pin, CardSimulator sim) {

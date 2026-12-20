@@ -87,6 +87,7 @@ public class AppletContext {
 
     public void onSessionReset() {
         pinManager.reset();
+        cryptoManager.clearSessionKeys();
         profileManager.resetStaging();
     }
 
@@ -101,8 +102,8 @@ public class AppletContext {
                 cardStateManager.getCardState(),
                 cardId,
                 stuCopy,
-                profileManager.exportProfileBytes(),
-                profileManager.exportPhotoBytes(),
+                profileManager.exportEncryptedProfileBytes(),
+                profileManager.exportEncryptedPhotoBytes(),
                 counterManager.exportCounter(),
                 keyManager.isKeyGenerated(),
                 keyManager.exportPrivateKeyS(),
@@ -113,7 +114,11 @@ public class AppletContext {
                 keyManager.isRsaKeyGenerated(),
                 keyManager.exportRsaPrivateKeyExponent(),
                 keyManager.exportRsaModulus(),
-                keyManager.exportRsaPublicExponent()
+                keyManager.exportRsaPublicExponent(),
+                true,
+                cryptoManager.exportKdfSalt(),
+                cryptoManager.exportWrappedDek(),
+                profileManager.getPhotoPlainLen()
         );
     }
 
@@ -132,7 +137,19 @@ public class AppletContext {
         System.arraycopy(restoredStuId, 0, studentId, 0, stuLen);
         studentIdLen = (byte) stuLen;
 
-        profileManager.restoreProfileAndPhoto(snapshot.getProfileData(), snapshot.getPhotoData());
+        if (snapshot.isDataEncrypted()) {
+            cryptoManager.restoreKeyMaterial(snapshot.getKdfSalt(), snapshot.getWrappedDek());
+            profileManager.restoreEncryptedProfileAndPhoto(
+                    snapshot.getProfileData(), snapshot.getPhotoData(), snapshot.getPhotoPlainLen());
+        } else {
+            byte[] plainProfile = snapshot.getProfileData();
+            byte[] plainPhoto = snapshot.getPhotoData();
+            byte[][] migrated = cryptoManager.migrateLegacySnapshotHost(
+                    snapshot.getPinBytes(), cardId, plainProfile, plainPhoto);
+            profileManager.restoreEncryptedProfileAndPhoto(
+                    migrated[0], migrated[1], plainPhoto == null ? 0 : plainPhoto.length);
+        }
+
         counterManager.restoreCounter(snapshot.getTransactionCounter());
         pinManager.restorePin(snapshot.getPinBytes(), snapshot.getPinTriesRemaining(), snapshot.isMustChangePin());
         keyManager.restoreKeyPair(snapshot.isKeyGenerated(), snapshot.getPrivateKeyS(), snapshot.getPublicKeyW());

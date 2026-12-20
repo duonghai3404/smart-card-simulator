@@ -192,7 +192,8 @@ public class SimulatorController {
             requireScope(request, InternalJwtService.SCOPE_CARD_PROVISION);
         } else if (ins == CardConstants.INS_BLOCK_CARD
                 || ins == CardConstants.INS_UNBLOCK_CARD
-                || ins == CardConstants.INS_TERMINATE_CARD) {
+                || ins == CardConstants.INS_TERMINATE_CARD
+                || ins == CardConstants.INS_RESET_PIN) {
             requireScope(request, InternalJwtService.SCOPE_CARD_ADMIN);
         } else {
             requireScope(request, InternalJwtService.SCOPE_CARD_USE);
@@ -250,10 +251,13 @@ public class SimulatorController {
 
         long counter = parseUnsignedIntBigEndian(snapshot.getTransactionCounter());
         byte[] profileBytes = snapshot.getProfileData();
-        Map<String, String> profile = parseProfileTlv(profileBytes);
+        Map<String, String> profile = snapshot.isDataEncrypted()
+                ? Map.of()
+                : parseProfileTlv(profileBytes);
 
         byte[] photoBytes = snapshot.getPhotoData();
-        String photoBase64 = photoBytes.length > 0
+        int photoLength = snapshot.isDataEncrypted() ? snapshot.getPhotoPlainLen() : photoBytes.length;
+        String photoBase64 = (!snapshot.isDataEncrypted() && photoBytes.length > 0)
                 ? Base64.getEncoder().encodeToString(photoBytes)
                 : null;
 
@@ -261,7 +265,7 @@ public class SimulatorController {
                 cardId,
                 snapshot.getAppletAid(),
                 mapCardState(snapshot.getCardState()),
-                cardIdHex,
+                formatCardIdDisplay(cardIdBytes),
                 studentId,
                 snapshot.getPinBytes().length > 0,
                 snapshot.getPinTriesRemaining() & 0xFF,
@@ -271,9 +275,28 @@ public class SimulatorController {
                 counter,
                 profileBytes.length,
                 profile,
-                photoBytes.length,
+                photoLength,
                 photoBase64
         );
+    }
+
+    private static String formatCardIdDisplay(byte[] cardIdBytes) {
+        if (cardIdBytes == null || cardIdBytes.length == 0) {
+            return "";
+        }
+        boolean printableAscii = true;
+        for (byte b : cardIdBytes) {
+            int c = b & 0xFF;
+            boolean ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+                    || (c >= 'a' && c <= 'z') || c == '-' || c == '_';
+            if (!ok) {
+                printableAscii = false;
+                break;
+            }
+        }
+        return printableAscii
+                ? new String(cardIdBytes, StandardCharsets.US_ASCII)
+                : HEX.formatHex(cardIdBytes);
     }
 
     private static long parseUnsignedIntBigEndian(byte[] bytes) {

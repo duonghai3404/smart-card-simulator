@@ -26,6 +26,7 @@ public class CardSnapshotCrypto {
     private static final byte INNER_VERSION_V2 = 0x02;
     private static final byte INNER_VERSION_V3 = 0x03;
     private static final byte INNER_VERSION_V4 = 0x04;
+    private static final byte INNER_VERSION_V5 = 0x05;
     private static final int MAX_FIELD_BYTES = 65535;
     private static final int IV_LENGTH_BYTES = 12;
     private static final int GCM_TAG_BITS = 128;
@@ -112,7 +113,7 @@ public class CardSnapshotCrypto {
     private byte[] serialize(CardSnapshot s) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(baos)) {
-            dos.writeByte(INNER_VERSION_V4);
+            dos.writeByte(INNER_VERSION_V5);
             dos.writeUTF(s.getAppletAid() != null ? s.getAppletAid() : "");
             dos.writeByte(s.getCardState());
             writeBytes(dos, s.getCardId());
@@ -130,6 +131,10 @@ public class CardSnapshotCrypto {
             writeBytes(dos, s.getRsaPrivateKeyExponent());
             writeBytes(dos, s.getRsaModulus());
             writeBytes(dos, s.getRsaPublicExponent());
+            dos.writeBoolean(s.isDataEncrypted());
+            writeBytes(dos, s.getKdfSalt());
+            writeBytes(dos, s.getWrappedDek());
+            dos.writeInt(s.getPhotoPlainLen());
         }
         return baos.toByteArray();
     }
@@ -138,7 +143,7 @@ public class CardSnapshotCrypto {
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data))) {
             byte ver = dis.readByte();
             if (ver != INNER_VERSION_V1 && ver != INNER_VERSION_V2 && ver != INNER_VERSION_V3
-                    && ver != INNER_VERSION_V4) {
+                    && ver != INNER_VERSION_V4 && ver != INNER_VERSION_V5) {
                 throw new SimulatorException(ErrorCode.SIMULATOR_INTERNAL_ERROR,
                         "Unsupported snapshot inner version: " + ver);
             }
@@ -159,6 +164,10 @@ public class CardSnapshotCrypto {
             byte[] rsaPrivateKeyExponent = ver >= INNER_VERSION_V4 ? readBytes(dis) : new byte[0];
             byte[] rsaModulus = ver >= INNER_VERSION_V4 ? readBytes(dis) : new byte[0];
             byte[] rsaPublicExponent = ver >= INNER_VERSION_V4 ? readBytes(dis) : new byte[0];
+            boolean dataEncrypted = ver >= INNER_VERSION_V5 && dis.readBoolean();
+            byte[] kdfSalt = ver >= INNER_VERSION_V5 ? readBytes(dis) : new byte[0];
+            byte[] wrappedDek = ver >= INNER_VERSION_V5 ? readBytes(dis) : new byte[0];
+            int photoPlainLen = ver >= INNER_VERSION_V5 ? dis.readInt() : photoData.length;
 
             return new CardSnapshot(
                     appletAid,
@@ -177,7 +186,11 @@ public class CardSnapshotCrypto {
                     rsaKeyGenerated,
                     rsaPrivateKeyExponent,
                     rsaModulus,
-                    rsaPublicExponent
+                    rsaPublicExponent,
+                    dataEncrypted,
+                    kdfSalt,
+                    wrappedDek,
+                    photoPlainLen
             );
         }
     }

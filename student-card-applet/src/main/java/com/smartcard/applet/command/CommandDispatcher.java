@@ -71,6 +71,9 @@ public class CommandDispatcher {
             case CardConstants.INS_GET_PIN_STATUS:
                 pinHandler.handleGetPinStatus(apdu);
                 break;
+            case CardConstants.INS_RESET_PIN:
+                pinHandler.handleResetPin(apdu);
+                break;
             case CardConstants.INS_GENERATE_KEY_PAIR:
                 cryptoHandler.handleGenerateKeyPair();
                 break;

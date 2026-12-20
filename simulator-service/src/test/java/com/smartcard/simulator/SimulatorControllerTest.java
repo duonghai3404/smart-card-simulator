@@ -328,16 +328,16 @@ class SimulatorControllerTest {
                 .andExpect(jsonPath("$.data.studentId").value("SV001"))
                 .andExpect(jsonPath("$.data.pinInitialized").value(true))
                 .andExpect(jsonPath("$.data.pinTriesRemaining").value(9))
-                .andExpect(jsonPath("$.data.profile.studentCode").value("SV001"))
+                .andExpect(jsonPath("$.data.profile").isEmpty())
                 .andExpect(jsonPath("$.data.photoBytes").value(4))
-                .andExpect(jsonPath("$.data.photoBase64").value("/9j/2Q=="));
+                .andExpect(jsonPath("$.data.photoBase64").doesNotExist());
 
         mockMvc.perform(get("/api/v1/simulators/cards/{cardId}", "card_custom")
                         .header("Authorization", TOKEN).header("X-Internal-Token", adminJwt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.studentId").value("SV001"))
                 .andExpect(jsonPath("$.data.photoBytes").value(4))
-                .andExpect(jsonPath("$.data.photoBase64").value("/9j/2Q=="));
+                .andExpect(jsonPath("$.data.photoBase64").doesNotExist());
 
         // Verify simulator metrics are registered and exposed via Actuator
         mockMvc.perform(get("/actuator/metrics/simulator.apdu_requests_total")

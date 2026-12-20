@@ -7,13 +7,16 @@ import javacard.framework.ISOException;
 import javacard.framework.Util;
 
 /**
- * Manages student TLV profile data (stored encrypted with AES-128-CBC + SHA-256 MAC on-card)
- * and optional avatar photo storage on card.
+ * Manages student TLV profile data and avatar photo storage on card.
+ * Both profile and photo are stored encrypted on-card with AES-128-CBC + SHA-256 MAC
+ * using the card's DEK (unlocked solely in transient RAM by the PIN-derived K_pin).
  */
 public class StudentProfileManager {
 
     private static final short WORK_BUFFER_LEN = (short) (CardConstants.PROFILE_MAX_LENGTH + CryptoManager.AES_BLOCK_SIZE);
     private static final short CIPHER_BUFFER_LEN = (short) (CardConstants.PROFILE_MAX_LENGTH + CryptoManager.ENCRYPTION_OVERHEAD);
+    private static final short PHOTO_WORK_BUFFER_LEN = (short) (CardConstants.PHOTO_MAX_LENGTH + CryptoManager.AES_BLOCK_SIZE);
+    private static final short PHOTO_CIPHER_BUFFER_LEN = (short) (CardConstants.PHOTO_MAX_LENGTH + CryptoManager.ENCRYPTION_OVERHEAD);
 
     private final CryptoManager cryptoManager;
 
@@ -23,8 +26,12 @@ public class StudentProfileManager {
     private short stagingProfileLen;
     private final byte[] cryptoWorkBuffer;
 
-    private final byte[] photoData;
-    private short photoLen;
+    private final byte[] encryptedPhotoData;
+    private short encryptedPhotoLen;
+    private short photoPlainLen;
+    private final byte[] photoStaging;
+    private short stagingPhotoLen;
+    private final byte[] photoWorkBuffer;
 
     public StudentProfileManager(CryptoManager cryptoManager) {
         this.cryptoManager = cryptoManager;
@@ -33,8 +40,13 @@ public class StudentProfileManager {
         this.profileStaging = new byte[CardConstants.PROFILE_MAX_LENGTH];
         this.stagingProfileLen = (short) 0;
         this.cryptoWorkBuffer = new byte[WORK_BUFFER_LEN];
-        this.photoData = new byte[CardConstants.PHOTO_MAX_LENGTH];
-        this.photoLen = (short) 0;
+
+        this.encryptedPhotoData = new byte[PHOTO_CIPHER_BUFFER_LEN];
+        this.encryptedPhotoLen = (short) 0;
+        this.photoPlainLen = (short) 0;
+        this.photoStaging = new byte[CardConstants.PHOTO_MAX_LENGTH];
+        this.stagingPhotoLen = (short) 0;
+        this.photoWorkBuffer = new byte[PHOTO_WORK_BUFFER_LEN];
     }
 
     public boolean isProfileInitialized() {
@@ -46,10 +58,31 @@ public class StudentProfileManager {
             Util.arrayFillNonAtomic(profileStaging, (short) 0, stagingProfileLen, (byte) 0);
             stagingProfileLen = (short) 0;
         }
+        if (stagingPhotoLen > (short) 0) {
+            Util.arrayFillNonAtomic(photoStaging, (short) 0, stagingPhotoLen, (byte) 0);
+            stagingPhotoLen = (short) 0;
+        }
     }
 
     public boolean hasPendingStaging() {
         return stagingProfileLen != (short) 0;
+    }
+
+    /**
+     * Clears encrypted profile and photo ciphertext when DEK is rotated during Admin PIN Reset
+     * (the previous PIN-derived key K is forgotten, so old ciphertext is cryptographically unrecoverable).
+     */
+    public void clearAllData() {
+        resetStaging();
+        if (encryptedProfileLen > (short) 0) {
+            Util.arrayFillNonAtomic(encryptedProfileData, (short) 0, encryptedProfileLen, (byte) 0);
+            encryptedProfileLen = (short) 0;
+        }
+        if (encryptedPhotoLen > (short) 0) {
+            Util.arrayFillNonAtomic(encryptedPhotoData, (short) 0, encryptedPhotoLen, (byte) 0);
+            encryptedPhotoLen = (short) 0;
+        }
+        photoPlainLen = (short) 0;
     }
 
     public void writeProfileChunk(byte[] buffer, short bytesRead, boolean isChained) {
@@ -107,81 +140,128 @@ public class StudentProfileManager {
     }
 
     public void writePhotoChunk(byte[] buffer, short offset, short bytesRead) {
+        writePhotoChunk(buffer, offset, bytesRead, false);
+    }
+
+    public void writePhotoChunk(byte[] buffer, short offset, short bytesRead, boolean isChained) {
         if (offset < (short) 0
                 || bytesRead <= (short) 0
                 || (short) (offset + bytesRead) > CardConstants.PHOTO_MAX_LENGTH) {
+            if (stagingPhotoLen > (short) 0) {
+                Util.arrayFillNonAtomic(photoStaging, (short) 0, stagingPhotoLen, (byte) 0);
+                stagingPhotoLen = (short) 0;
+            }
             ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
         }
 
         if (offset == (short) 0) {
-            photoLen = (short) 0;
+            if (stagingPhotoLen > (short) 0) {
+                Util.arrayFillNonAtomic(photoStaging, (short) 0, stagingPhotoLen, (byte) 0);
+            }
+            stagingPhotoLen = (short) 0;
         }
 
-        Util.arrayCopy(buffer, ISO7816.OFFSET_CDATA, photoData, offset, bytesRead);
+        Util.arrayCopy(buffer, ISO7816.OFFSET_CDATA, photoStaging, offset, bytesRead);
         short endOffset = (short) (offset + bytesRead);
-        if (endOffset > photoLen) {
-            photoLen = endOffset;
+        if (endOffset > stagingPhotoLen) {
+            stagingPhotoLen = endOffset;
+        }
+
+        if (isChained) {
+            return;
+        }
+
+        short totalLen = stagingPhotoLen;
+        try {
+            encryptedPhotoLen = cryptoManager.encrypt(
+                    photoStaging, (short) 0, totalLen,
+                    encryptedPhotoData, (short) 0,
+                    photoWorkBuffer);
+            photoPlainLen = totalLen;
+        } finally {
+            Util.arrayFillNonAtomic(photoStaging, (short) 0, totalLen, (byte) 0);
+            Util.arrayFillNonAtomic(photoWorkBuffer, (short) 0, PHOTO_WORK_BUFFER_LEN, (byte) 0);
+            stagingPhotoLen = (short) 0;
         }
     }
 
     public void readPhotoChunk(APDU apdu, short offset) {
-        if (photoLen == (short) 0) {
+        if (encryptedPhotoLen == (short) 0 || photoPlainLen == (short) 0) {
             ISOException.throwIt(CardConstants.SW_PHOTO_NOT_INIT);
         }
-        if (offset < (short) 0 || offset >= photoLen) {
-            ISOException.throwIt(CardConstants.SW_WRONG_DATA);
+        short plainLen = cryptoManager.decrypt(
+                encryptedPhotoData, (short) 0, encryptedPhotoLen,
+                photoWorkBuffer, (short) 0);
+        try {
+            if (offset < (short) 0 || offset >= plainLen) {
+                ISOException.throwIt(CardConstants.SW_WRONG_DATA);
+            }
+
+            short le = apdu.setOutgoing();
+            short maxChunk = (le <= (short) 0 || le > CardConstants.PHOTO_CHUNK_SIZE)
+                    ? CardConstants.PHOTO_CHUNK_SIZE
+                    : le;
+            short remaining = (short) (plainLen - offset);
+            short chunkLen = remaining > maxChunk ? maxChunk : remaining;
+
+            apdu.setOutgoingLength(chunkLen);
+            apdu.sendBytesLong(photoWorkBuffer, offset, chunkLen);
+        } finally {
+            Util.arrayFillNonAtomic(photoWorkBuffer, (short) 0, PHOTO_WORK_BUFFER_LEN, (byte) 0);
         }
-
-        short le = apdu.setOutgoing();
-        short maxChunk = (le <= (short) 0 || le > CardConstants.PHOTO_CHUNK_SIZE)
-                ? CardConstants.PHOTO_CHUNK_SIZE
-                : le;
-        short remaining = (short) (photoLen - offset);
-        short chunkLen = remaining > maxChunk ? maxChunk : remaining;
-
-        apdu.setOutgoingLength(chunkLen);
-        apdu.sendBytesLong(photoData, offset, chunkLen);
     }
 
     public short getPhotoLength() {
-        return photoLen;
+        return photoPlainLen;
     }
 
     public void clearPhoto() {
-        photoLen = (short) 0;
-    }
-
-    public byte[] exportProfileBytes() {
-        if (encryptedProfileLen == (short) 0) {
-            return new byte[0];
+        if (encryptedPhotoLen > (short) 0) {
+            Util.arrayFillNonAtomic(encryptedPhotoData, (short) 0, encryptedPhotoLen, (byte) 0);
         }
-        return cryptoManager.decryptForHostSnapshot(encryptedProfileData, (short) 0, encryptedProfileLen);
+        if (stagingPhotoLen > (short) 0) {
+            Util.arrayFillNonAtomic(photoStaging, (short) 0, stagingPhotoLen, (byte) 0);
+        }
+        encryptedPhotoLen = (short) 0;
+        photoPlainLen = (short) 0;
+        stagingPhotoLen = (short) 0;
     }
 
-    public byte[] exportPhotoBytes() {
-        byte[] copy = new byte[photoLen];
-        if (photoLen > 0) {
-            System.arraycopy(photoData, 0, copy, 0, photoLen);
+    public byte[] exportEncryptedProfileBytes() {
+        byte[] copy = new byte[encryptedProfileLen];
+        if (encryptedProfileLen > 0) {
+            System.arraycopy(encryptedProfileData, 0, copy, 0, encryptedProfileLen);
         }
         return copy;
     }
 
-    public void restoreProfileAndPhoto(byte[] restoredProfile, byte[] restoredPhoto) {
-        int profLen = restoredProfile == null ? 0 : Math.min(restoredProfile.length, CardConstants.PROFILE_MAX_LENGTH);
-        if (profLen > 0) {
-            encryptedProfileLen = cryptoManager.encryptForHostSnapshot(
-                    restoredProfile, (short) 0, (short) profLen,
-                    encryptedProfileData, (short) 0);
-        } else {
-            encryptedProfileLen = (short) 0;
+    public byte[] exportEncryptedPhotoBytes() {
+        byte[] copy = new byte[encryptedPhotoLen];
+        if (encryptedPhotoLen > 0) {
+            System.arraycopy(encryptedPhotoData, 0, copy, 0, encryptedPhotoLen);
         }
+        return copy;
+    }
+
+    public int getPhotoPlainLen() {
+        return photoPlainLen & 0xFFFF;
+    }
+
+    public void restoreEncryptedProfileAndPhoto(byte[] encProfile, byte[] encPhoto, int restoredPhotoPlainLen) {
+        int profLen = encProfile == null ? 0 : Math.min(encProfile.length, CIPHER_BUFFER_LEN);
+        if (profLen > 0) {
+            System.arraycopy(encProfile, 0, encryptedProfileData, 0, profLen);
+        }
+        encryptedProfileLen = (short) profLen;
         stagingProfileLen = (short) 0;
 
-        int pLen = restoredPhoto == null ? 0 : Math.min(restoredPhoto.length, CardConstants.PHOTO_MAX_LENGTH);
+        int pLen = encPhoto == null ? 0 : Math.min(encPhoto.length, PHOTO_CIPHER_BUFFER_LEN);
         if (pLen > 0) {
-            System.arraycopy(restoredPhoto, 0, photoData, 0, pLen);
+            System.arraycopy(encPhoto, 0, encryptedPhotoData, 0, pLen);
         }
-        photoLen = (short) pLen;
+        encryptedPhotoLen = (short) pLen;
+        photoPlainLen = pLen > 0 ? (short) Math.min(restoredPhotoPlainLen, CardConstants.PHOTO_MAX_LENGTH) : (short) 0;
+        stagingPhotoLen = (short) 0;
     }
 
     private void validateProfileTlv(byte[] buffer, short offset, short length) {

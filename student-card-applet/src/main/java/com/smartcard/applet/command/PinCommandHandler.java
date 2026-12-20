@@ -30,10 +30,13 @@ public class PinCommandHandler {
             byte triesLeft = context.getPinManager().getTriesRemaining();
             if (triesLeft == (byte) 0) {
                 context.getCardStateManager().markBlocked();
+                context.getCryptoManager().clearSessionKeys();
                 ISOException.throwIt(CardConstants.SW_AUTH_BLOCKED);
             }
             ISOException.throwIt((short) (0x63C0 | (triesLeft & 0x0F)));
         }
+        context.getCryptoManager().unlockWithPin(
+                buffer, (short) (ISO7816.OFFSET_CDATA + 1), (short) (pinLen & 0xFF), context.getCardId());
     }
 
     public void handleChangePin(APDU apdu) {
@@ -59,6 +62,10 @@ public class PinCommandHandler {
 
         context.getPinManager().changePin(
                 buffer, oldPinOffset, oldPinLen, newPinOffset, newPinLen, context.getCardStateManager());
+        context.getCryptoManager().rekeyForNewPin(
+                buffer, oldPinOffset, (short) (oldPinLen & 0xFF),
+                buffer, newPinOffset, (short) (newPinLen & 0xFF),
+                context.getCardId());
     }
 
     public void handleGetPinStatus(APDU apdu) {
@@ -70,5 +77,41 @@ public class PinCommandHandler {
         buffer[(short) 4] = context.getPinManager().isMustChangePin() ? (byte) 1 : (byte) 0;
 
         apdu.setOutgoingAndSend((short) 0, (short) 5);
+    }
+
+    /**
+     * Admin-only PIN reset (INS_RESET_PIN 0x23, scope: card:admin).
+     * Resets OwnerPIN to the supplied temp PIN, unblocks card if BLOCKED, derives a new PIN-based
+     * wrapping key K_pin + fresh DEK, unlocks session keys for immediate profile/photo re-provisioning,
+     * and wipes old unrecoverable ciphertext while preserving ECDSA/RSA keys and transaction counter.
+     */
+    public void handleResetPin(APDU apdu) {
+        context.getCardStateManager().ensureInitialized();
+        if (context.getCardStateManager().getCardState() == CardConstants.STATE_TERMINATED) {
+            ISOException.throwIt(CardConstants.SW_CARD_TERMINATED);
+        }
+
+        byte[] buffer = apdu.getBuffer();
+        short bytesRead = apdu.setIncomingAndReceive();
+        if (bytesRead < (short) 2) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
+
+        byte newPinLen = buffer[ISO7816.OFFSET_CDATA];
+        short newPinOffset = (short) (ISO7816.OFFSET_CDATA + 1);
+        if ((short) (1 + (short) (newPinLen & 0xFF)) != bytesRead) {
+            ISOException.throwIt(CardConstants.SW_WRONG_LENGTH);
+        }
+
+        context.getPinManager().adminResetPin(buffer, newPinOffset, newPinLen);
+        if (context.getCardStateManager().getCardState() == CardConstants.STATE_BLOCKED) {
+            context.getCardStateManager().unblockCard(context.getKeyManager().isKeyGenerated());
+        }
+
+        context.getCryptoManager().initFromPin(
+                buffer, newPinOffset, (short) (newPinLen & 0xFF), context.getCardId());
+        context.getCryptoManager().unlockWithPin(
+                buffer, newPinOffset, (short) (newPinLen & 0xFF), context.getCardId());
+        context.getProfileManager().clearAllData();
     }
 }

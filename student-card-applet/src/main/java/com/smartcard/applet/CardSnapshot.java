@@ -25,6 +25,10 @@ public final class CardSnapshot {
     private final byte[] rsaPrivateKeyExponent;
     private final byte[] rsaModulus;
     private final byte[] rsaPublicExponent;
+    private final boolean dataEncrypted;
+    private final byte[] kdfSalt;
+    private final byte[] wrappedDek;
+    private final int photoPlainLen;
 
     public CardSnapshot(String appletAid,
                         byte cardState,
@@ -92,6 +96,33 @@ public final class CardSnapshot {
                         byte[] rsaPrivateKeyExponent,
                         byte[] rsaModulus,
                         byte[] rsaPublicExponent) {
+        this(appletAid, cardState, cardId, studentId, profileData, photoData,
+                transactionCounter, keyGenerated, privateKeyS, publicKeyW, pinBytes, pinTriesRemaining,
+                mustChangePin, rsaKeyGenerated, rsaPrivateKeyExponent, rsaModulus, rsaPublicExponent,
+                false, new byte[0], new byte[0], photoData == null ? 0 : photoData.length);
+    }
+
+    public CardSnapshot(String appletAid,
+                        byte cardState,
+                        byte[] cardId,
+                        byte[] studentId,
+                        byte[] profileData,
+                        byte[] photoData,
+                        byte[] transactionCounter,
+                        boolean keyGenerated,
+                        byte[] privateKeyS,
+                        byte[] publicKeyW,
+                        byte[] pinBytes,
+                        byte pinTriesRemaining,
+                        boolean mustChangePin,
+                        boolean rsaKeyGenerated,
+                        byte[] rsaPrivateKeyExponent,
+                        byte[] rsaModulus,
+                        byte[] rsaPublicExponent,
+                        boolean dataEncrypted,
+                        byte[] kdfSalt,
+                        byte[] wrappedDek,
+                        int photoPlainLen) {
         this.appletAid = appletAid;
         this.cardState = cardState;
         this.cardId = copyOrEmpty(cardId);
@@ -109,6 +140,10 @@ public final class CardSnapshot {
         this.rsaPrivateKeyExponent = copyOrEmpty(rsaPrivateKeyExponent);
         this.rsaModulus = copyOrEmpty(rsaModulus);
         this.rsaPublicExponent = copyOrEmpty(rsaPublicExponent);
+        this.dataEncrypted = dataEncrypted;
+        this.kdfSalt = copyOrEmpty(kdfSalt);
+        this.wrappedDek = copyOrEmpty(wrappedDek);
+        this.photoPlainLen = photoPlainLen;
     }
 
     private static byte[] copyOrEmpty(byte[] src) {
@@ -181,6 +216,22 @@ public final class CardSnapshot {
 
     public byte[] getRsaPublicExponent() {
         return Arrays.copyOf(rsaPublicExponent, rsaPublicExponent.length);
+    }
+
+    public boolean isDataEncrypted() {
+        return dataEncrypted;
+    }
+
+    public byte[] getKdfSalt() {
+        return Arrays.copyOf(kdfSalt, kdfSalt.length);
+    }
+
+    public byte[] getWrappedDek() {
+        return Arrays.copyOf(wrappedDek, wrappedDek.length);
+    }
+
+    public int getPhotoPlainLen() {
+        return photoPlainLen;
     }
 
     @Override

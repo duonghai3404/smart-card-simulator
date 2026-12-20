@@ -40,6 +40,7 @@ public class CardLifecycleHandler {
         byte pinLen = buffer[offset];
         offset++;
         context.getPinManager().initializePin(buffer, offset, pinLen);
+        context.getCryptoManager().initFromPin(buffer, offset, (short) (pinLen & 0xFF), context.getCardId());
 
         context.getCardStateManager().markInitialized();
     }
@@ -103,6 +104,7 @@ public class CardLifecycleHandler {
     public void handleBlockCard() {
         context.getCardStateManager().blockCard();
         context.getPinManager().reset();
+        context.getCryptoManager().clearSessionKeys();
     }
 
     public void handleUnblockCard(APDU apdu) {
@@ -121,5 +123,6 @@ public class CardLifecycleHandler {
     public void handleTerminateCard() {
         context.getCardStateManager().terminateCard();
         context.getPinManager().reset();
+        context.getCryptoManager().clearSessionKeys();
     }
 }

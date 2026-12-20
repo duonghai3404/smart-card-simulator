@@ -127,6 +127,21 @@ public class PinManager {
         pin.resetAndUnblock();
     }
 
+    /**
+     * Admin-only PIN reset (INS_RESET_PIN 0x23): replaces the cardholder PIN without requiring
+     * the forgotten old PIN, resets tries to PIN_MAX_ATTEMPTS, and forces mustChangePin = true.
+     */
+    public void adminResetPin(byte[] buffer, short offset, byte pinLen) {
+        validateNumericPin(buffer, offset, pinLen);
+        pin.resetAndUnblock();
+        pin.update(buffer, offset, pinLen);
+        Util.arrayCopy(buffer, offset, pinSnapshotBytes, (short) 0, pinLen);
+        pinSnapshotLen = pinLen;
+        mustChangePin = true;
+        // Validate in current admin session so BE can immediately re-provision profile & photo.
+        pin.check(buffer, offset, pinLen);
+    }
+
     public byte[] exportPinBytes() {
         byte[] copy = new byte[(short) (pinSnapshotLen & 0xFF)];
         if (copy.length > 0) {

@@ -33,7 +33,7 @@ public class ProfileCommandHandler {
     }
 
     public void handleGetProfile(APDU apdu) {
-        context.getCardStateManager().ensureCardAccessible();
+        ensureProfileAccessAllowed();
         byte[] buffer = apdu.getBuffer();
         short offset = Util.makeShort(buffer[ISO7816.OFFSET_P1], buffer[ISO7816.OFFSET_P2]);
         short chunkLen = context.getProfileManager().readProfileChunk(buffer, offset);
@@ -43,13 +43,14 @@ public class ProfileCommandHandler {
     public void handleWritePhoto(APDU apdu) {
         ensureProfileAccessAllowed();
         byte[] buffer = apdu.getBuffer();
+        boolean isChained = (buffer[ISO7816.OFFSET_CLA] == CardConstants.CLA_PROPRIETARY_CHAIN);
         short offset = Util.makeShort(buffer[ISO7816.OFFSET_P1], buffer[ISO7816.OFFSET_P2]);
         short bytesRead = apdu.setIncomingAndReceive();
-        context.getProfileManager().writePhotoChunk(buffer, offset, bytesRead);
+        context.getProfileManager().writePhotoChunk(buffer, offset, bytesRead, isChained);
     }
 
     public void handleReadPhoto(APDU apdu) {
-        context.getCardStateManager().ensureCardAccessible();
+        ensureProfileAccessAllowed();
         byte[] buffer = apdu.getBuffer();
         short offset = Util.makeShort(buffer[ISO7816.OFFSET_P1], buffer[ISO7816.OFFSET_P2]);
         context.getProfileManager().readPhotoChunk(apdu, offset);
